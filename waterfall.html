@@ -7,20 +7,22 @@
 <style>
   :root {
     --bg: #0b0e14; --panel: #131824; --line: #232b3b; --text: #d7deea; --dim: #8592a8;
-    --accent: #4da3ff; --ml: 56px; --mr: 14px;
+    --accent: #4da3ff;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  body.mode-ana .live-only, body:not(.mode-ana) .ana-only { display: none !important; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 13px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
   body { display: flex; flex-direction: column; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px;
+  header, .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px;
     background: var(--panel); border-bottom: 1px solid var(--line); user-select: none; }
+  .bar { padding: 5px 12px; gap: 6px 10px; }
   .brand { font-weight: 650; letter-spacing: .02em; margin-right: 4px; }
   .grp { display: flex; align-items: center; gap: 4px; }
   label { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); white-space: nowrap; }
-  output { color: var(--text); font-variant-numeric: tabular-nums; min-width: 3.2em; }
+  output, .mono { color: var(--text); font-variant-numeric: tabular-nums; min-width: 3.2em; }
   button, select, input[type=number] {
     background: #1b2231; color: var(--text); border: 1px solid #2c3648; border-radius: 6px;
     font: inherit; padding: 4px 9px; }
@@ -28,14 +30,14 @@
   button { cursor: pointer; }
   button:hover, select:hover { border-color: #3f4d66; }
   button.on { background: var(--accent); border-color: var(--accent); color: #071222; }
+  button.rec::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: #ff5a5f; margin-right: 6px; vertical-align: 1px; }
   input[type=range] { width: 90px; accent-color: var(--accent); }
   input[type=checkbox] { accent-color: var(--accent); margin: 0; }
   #info { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
-  #fileBar { display: flex; align-items: center; gap: 10px; padding: 4px 12px; background: var(--panel);
-    border-bottom: 1px solid var(--line); }
-  #fileBar[hidden] { display: none; }
-  #fileName { color: var(--dim); max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #player { height: 30px; flex: 1; max-width: 600px; }
+  #anaName { font-weight: 600; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #anaHint { color: var(--dim); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; min-width: 0; flex: 1 1 200px; text-align: right; }
   main { position: relative; flex: 1; min-height: 0; cursor: crosshair; touch-action: none; }
   main canvas { position: absolute; display: block; }
   #spec { left: 0; top: 0; }
@@ -47,9 +49,8 @@
   #readout b { color: #fff; font-weight: 600; }
   #splash { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(8,10,15,.72); backdrop-filter: blur(2px); cursor: default; }
-  #splash[hidden] { display: none; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 26px 30px;
-    max-width: 520px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+    max-width: 560px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
   .card h1 { margin: 0 0 6px; font-size: 20px; }
   .card p { color: var(--dim); margin: 6px 0; }
   .card .row { display: flex; gap: 10px; justify-content: center; margin: 18px 0 14px; flex-wrap: wrap; }
@@ -61,40 +62,50 @@
   #drop.show { display: flex; }
   #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #3a1c22; color: #ffd6dc;
     border: 1px solid #6b2a35; padding: 8px 14px; border-radius: 8px; display: none; max-width: 90vw; z-index: 10; }
+  #toast.info { background: #16233a; color: #d6e6ff; border-color: #2c4670; }
 </style>
 </head>
 <body>
 <header>
   <span class="brand">Waterfall</span>
   <div class="grp">
-    <button id="bMic" title="Use microphone / line input">Mic</button>
-    <button id="bFile" title="Open an audio file">File</button>
-    <button id="bTest" title="Built-in test signal">Test</button>
-    <button id="bStop" title="Stop source">Stop</button>
+    <button id="bMic" title="Live microphone / line input">Mic</button>
+    <button id="bFile" title="Open an audio file for full analysis">File</button>
+    <button id="bTest" title="Built-in live test signal">Test</button>
+    <button id="bStop" class="live-only" title="Stop source">Stop</button>
+    <button id="bAna" class="live-only rec" title="Open the captured audio (last 5 min) in the zoomable analysis view (Enter)" hidden>Analyse</button>
     <input type="file" id="fileIn" accept="audio/*,video/*" hidden>
   </div>
-  <label id="devWrap" hidden>Input <select id="dev"></select></label>
+  <label id="devWrap" class="live-only" hidden>Input <select id="dev"></select></label>
   <label>FFT <select id="fft"></select></label>
-  <label title="Analyser time smoothing">Smooth <input type="range" id="smooth" min="0" max="0.95" step="0.05"></label>
+  <label class="live-only" title="Analyser time smoothing">Smooth <input type="range" id="smooth" min="0" max="0.95" step="0.05"></label>
   <label>Floor <input type="range" id="minDb" min="-180" max="-10" step="1"><output id="minDbO"></output></label>
   <label>Ceil <input type="range" id="maxDb" min="-150" max="20" step="1"><output id="maxDbO"></output></label>
-  <button id="bAuto" title="Fit floor/ceiling to current signal (A)">Auto</button>
+  <button id="bAuto" title="Fit floor/ceiling to the visible signal (A)">Auto</button>
   <label>Scale <select id="scale"><option value="lin">Linear</option><option value="log">Log</option></select></label>
   <label>Hz <input type="number" id="fMin" min="0" step="1"> – <input type="number" id="fMax" min="1" step="1"></label>
   <label>Colors <select id="cmap"></select></label>
-  <label>Speed <select id="speed">
+  <label class="live-only">Speed <select id="speed">
     <option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option>
     <option value="2">2×</option><option value="4">4×</option></select></label>
   <label><input type="checkbox" id="peak"> Peak</label>
-  <label title="Play the source through the speakers"><input type="checkbox" id="mon"> Monitor</label>
+  <label class="live-only" title="Play the live source through the speakers"><input type="checkbox" id="mon"> Monitor</label>
   <div class="grp">
-    <button id="bPause" title="Pause (Space)">Pause</button>
-    <button id="bClear" title="Clear history (C)">Clear</button>
+    <button id="bPause" class="live-only" title="Pause (Space)">Pause</button>
+    <button id="bClear" class="live-only" title="Clear history and capture (C)">Clear</button>
     <button id="bPng" title="Save image (S)">PNG</button>
   </div>
   <span id="info"></span>
 </header>
-<div id="fileBar" hidden><span id="fileName"></span><audio id="player" controls loop></audio></div>
+<div class="bar ana-only">
+  <button id="bLive" title="Back to live view (Esc)">◀ Live</button>
+  <span id="anaName"></span>
+  <button id="bPlay" title="Play / pause from the play position (Space)">Play</button>
+  <span id="anaTime" class="mono"></span>
+  <button id="bFit" title="Show the whole recording (F / double-click)">Fit</button>
+  <button id="bWav" title="Save the audio as WAV">WAV</button>
+  <span id="anaHint" title="Wheel: scroll time&#10;Ctrl+wheel / pinch: zoom time&#10;Shift+wheel: pan frequency&#10;Wheel over spectrum, or Alt+wheel: zoom frequency&#10;Drag: pan · Click: set play position · Double-click / F: fit&#10;Overview strip: click or drag to jump&#10;Keys: Space play · ↑↓ PgUp PgDn Home End scroll · + / − zoom time · Esc back to live">Wheel scroll time · Ctrl+wheel / pinch zoom time · Shift+wheel pan Hz · wheel on spectrum or Alt+wheel zoom Hz · drag to pan · click to set play position</span>
+</div>
 <main id="view">
   <canvas id="spec"></canvas>
   <canvas id="wf"></canvas>
@@ -110,8 +121,9 @@
         <button data-act="file">Audio file</button>
         <button data-act="test">Test signal</button>
       </div>
-      <p class="hint">Drop a file anywhere · Scroll to zoom frequency · Drag to pan · Double-click to reset<br>
-        Space pause · L lin/log · A auto level · C clear · S save PNG</p>
+      <p class="hint">Files open whole in a zoomable view. Live input keeps the last 5 minutes — press
+        <b>Analyse</b> to zoom and scroll through it.<br>
+        Drop a file anywhere · Space pause/play · L lin/log · A auto level · S save PNG</p>
     </div>
   </div>
 </main>
@@ -119,7 +131,9 @@
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
-const ML = 56, MR = 14, SPEC_TOP = 10, SPEC_AXIS = 22, PEAK_DECAY = 15, FLOOR = -300;
+const ML = 56, MR_LIVE = 14, OVW = 64, MR_ANA = OVW + 22, SPEC_TOP = 10, SPEC_AXIS = 22, PEAK_DECAY = 15, FLOOR = -300;
+const CAP_SEC = 300;              // live capture length kept for analysis
+let MR = MR_LIVE, mode = 'live';  // 'live' | 'ana'
 
 /* ---------- settings ---------- */
 const DEF = { fftSize: 8192, smoothing: 0.3, minDb: -120, maxDb: -20, fMin: 0, fMax: 0, log: false,
@@ -139,22 +153,22 @@ const CMAPS = {
   gray:    ['#000000','#ffffff'],
 };
 const lut = new Uint32Array(256), lutRgb = [];
+const BGPX = ((255 << 24) | (0x14 << 16) | (0x0e << 8) | 0x0b) >>> 0;   // #0b0e14 as RGBA little-endian
 function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
 function buildLut() {
   const stops = (CMAPS[st.cmap] || CMAPS.turbo).map(hexRgb), n = stops.length - 1;
   for (let i = 0; i < 256; i++) {
     const t = i / 255 * n, k = Math.min(n - 1, Math.floor(t)), f = t - k, a = stops[k], b = stops[k + 1];
     const r = Math.round(a[0] + (b[0] - a[0]) * f), g = Math.round(a[1] + (b[1] - a[1]) * f), bl = Math.round(a[2] + (b[2] - a[2]) * f);
-    lut[i] = ((255 << 24) | (bl << 16) | (g << 8) | r) >>> 0;   // little-endian RGBA
+    lut[i] = ((255 << 24) | (bl << 16) | (g << 8) | r) >>> 0;
     lutRgb[i] = [r, g, bl];
   }
 }
 
 /* ---------- audio ---------- */
-let actx = null, analyser = null, monGain = null, curSrc = null, curKind = null, stream = null,
-    elSrc = null, testNode = null, testBuf = null, fData = new Float32Array(st.fftSize / 2).fill(FLOOR);
-const audioEl = $('#player');
-const sr = () => actx ? actx.sampleRate : 48000;
+let actx = null, analyser = null, monGain = null, curSrc = null, curKind = null, lastKind = null, stream = null,
+    testNode = null, testBuf = null, fData = new Float32Array(st.fftSize / 2).fill(FLOOR);
+const sr = () => mode === 'ana' && A.buf ? A.sr : actx ? actx.sampleRate : 48000;
 
 async function ensureAudio() {
   if (!actx) {
@@ -164,6 +178,7 @@ async function ensureAudio() {
     monGain.connect(actx.destination);
     applyMonitor();
     applyAnalyser();
+    await setupCapture();
   }
   if (actx.state !== 'running') await actx.resume();
 }
@@ -178,25 +193,70 @@ function applyAnalyser() {
 }
 function applyMonitor() { if (monGain) monGain.gain.value = st.monitor ? 1 : 0; $('#mon').checked = st.monitor; }
 
+/* Capture: every live source is also recorded (mono, last CAP_SEC seconds) for the analysis view. */
+const WORKLET = `class Cap extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Float32Array(4096); this.n = 0; }
+  process(ins) {
+    const c = ins[0];
+    if (c && c.length) {
+      const L = c[0].length, nc = c.length;
+      for (let j = 0; j < L; j++) {
+        let s = 0; for (let ch = 0; ch < nc; ch++) s += c[ch][j];
+        this.b[this.n++] = s / nc;
+        if (this.n === 4096) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(4096); this.n = 0; }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('wfsv-cap', Cap);`;
+let capNode = null, capChunks = [], capLen = 0;
+async function setupCapture() {
+  const sink = actx.createGain(); sink.gain.value = 0; sink.connect(actx.destination);
+  try {
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+    await actx.audioWorklet.addModule(url);
+    capNode = new AudioWorkletNode(actx, 'wfsv-cap');
+    capNode.port.onmessage = e => pushCap(e.data);
+  } catch (e) {   // fallback for browsers without AudioWorklet from blob URLs
+    capNode = actx.createScriptProcessor(4096, 1, 1);
+    capNode.onaudioprocess = e => pushCap(new Float32Array(e.inputBuffer.getChannelData(0)));
+  }
+  capNode.connect(sink);
+}
+function pushCap(chunk) {
+  if (!curKind) return;
+  capChunks.push(chunk); capLen += chunk.length;
+  const max = CAP_SEC * actx.sampleRate;
+  while (capChunks.length > 1 && capLen - capChunks[0].length >= max) capLen -= capChunks.shift().length;
+}
+function resetCapture() { capChunks = []; capLen = 0; }
+function captureBuffer() {
+  const buf = actx.createBuffer(1, capLen, actx.sampleRate), d = buf.getChannelData(0);
+  let o = 0; for (const c of capChunks) { d.set(c, o); o += c.length; }
+  return buf;
+}
+
 function stopSource() {
   if (curSrc) { try { curSrc.disconnect(); } catch (e) {} }
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (testNode) { try { testNode.stop(); } catch (e) {} testNode = null; }
-  if (curKind === 'file') audioEl.pause();
   curSrc = null; curKind = null;
-  $('#fileBar').hidden = true;
   updateSourceButtons();
 }
 function attach(node, kind) {
-  curSrc = node; curKind = kind;
+  if (mode === 'ana') exitAnalysis(false);
+  resetCapture();
+  curSrc = node; curKind = lastKind = kind;
   node.connect(analyser); node.connect(monGain);
+  if (capNode) node.connect(capNode);
   $('#splash').hidden = true;
   updateSourceButtons();
 }
 function updateSourceButtons() {
-  $('#bMic').classList.toggle('on', curKind === 'mic');
-  $('#bFile').classList.toggle('on', curKind === 'file');
-  $('#bTest').classList.toggle('on', curKind === 'test');
+  $('#bMic').classList.toggle('on', mode === 'live' && curKind === 'mic');
+  $('#bTest').classList.toggle('on', mode === 'live' && curKind === 'test');
+  $('#bFile').classList.toggle('on', mode === 'ana' && A.kind === 'file');
 }
 
 async function startMic(deviceId) {
@@ -230,7 +290,7 @@ async function micDiagnosis(e) {
   if (name === 'NotAllowedError' || name === 'SecurityError')
     return 'permission denied. Allow the microphone for this page (address-bar icon) and check your OS privacy settings for the browser.';
   if (name === 'NotFoundError' || inputs === 0)
-    return 'the browser can\'t see any microphone. Check one is connected and enabled, and that your OS allows this browser to use it (macOS: System Settings › Privacy & Security › Microphone; Windows: Settings › Privacy › Microphone).';
+    return 'the browser can\'t see any microphone. Check one is connected and enabled, and that your OS allows this browser to use it (Linux: check `pactl list short sources`; Snap/Flatpak browsers need audio-record / pulseaudio permission).';
   if (name === 'NotReadableError')
     return 'the microphone is in use by another app or blocked by the OS/driver.';
   return (e && (e.message || e.name)) || 'unknown error';
@@ -250,16 +310,11 @@ async function listDevices(activeId) {
 async function startFile(file) {
   try {
     await ensureAudio();
-    stopSource();
-    if (!elSrc) elSrc = actx.createMediaElementSource(audioEl);
-    if (audioEl.dataset.url) URL.revokeObjectURL(audioEl.dataset.url);
-    const url = URL.createObjectURL(file);
-    audioEl.dataset.url = url; audioEl.src = url;
-    $('#fileName').textContent = file.name; $('#fileBar').hidden = false;
-    st.monitor = true; applyMonitor(); save();
-    attach(elSrc, 'file');
-    await audioEl.play();
-  } catch (e) { toast('Could not play file: ' + (e.message || e.name)); }
+    toast(`Decoding ${file.name}…`, true, 60000);
+    const buf = await actx.decodeAudioData(await file.arrayBuffer());
+    hideToast();
+    enterAnalysis(buf, file.name, 'file');
+  } catch (e) { toast('Could not decode file: ' + (e && (e.message || e.name) || 'unsupported format')); }
 }
 
 function makeTestBuffer() {
@@ -287,12 +342,347 @@ async function startTest() {
   attach(testNode, 'test');
 }
 
+/* ---------- FFT (radix-2, used by the analysis view) ---------- */
+const FFTT = {};
+function fftTables(N) {
+  if (FFTT[N]) return FFTT[N];
+  const bits = Math.round(Math.log2(N)), rev = new Uint32Array(N);
+  for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+  const cos = new Float64Array(N / 2), sin = new Float64Array(N / 2);
+  for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / N); sin[i] = Math.sin(2 * Math.PI * i / N); }
+  const win = new Float64Array(N);   // Blackman, same as the Web Audio AnalyserNode → levels match live view
+  for (let n = 0; n < N; n++) { const a = 2 * Math.PI * n / N; win[n] = 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a); }
+  return FFTT[N] = { N, rev, cos, sin, win, re: new Float64Array(N), im: new Float64Array(N), pow: new Float64Array(N / 2) };
+}
+function fft(T) {
+  const { N, rev, cos, sin, re, im } = T;
+  for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let size = 2; size <= N; size <<= 1) {
+    const half = size >> 1, step = N / size;
+    for (let i = 0; i < N; i += size) {
+      for (let j = 0, k = 0; j < half; j++, k += step) {
+        const a = i + j, b = a + half, c = cos[k], s = sin[k];
+        const tr = re[b] * c + im[b] * s, ti = im[b] * c - re[b] * s;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+      }
+    }
+  }
+}
+
+/* ---------- analysis view state ---------- */
+const A = {
+  buf: null, chans: null, nch: 0, len: 0, sr: 48000, dur: 0, name: '', kind: null,
+  spr: 0.01, k0: 0,                      // seconds per device-pixel row, index of top row (row k covers [k*spr,(k+1)*spr))
+  cache: new Map(), cacheKey: '', dirty: true, complete: false, pending: new Set(), newData: false, lastRender: 0,
+  imgK0: 0, imgSpr: 0,
+  pos: 0, play: null,
+  ov: null, ovRows: 0, ovCanvas: document.createElement('canvas'), ovDirty: true, ovLo: 0, ovHi: 1, ovLog: false,
+  img: null, u32: null, colMax: null, tmp: null,
+};
+const OV_N = 1024;
+
+/* Raw (unwindowed) mono samples of one analysis window, zero-padded at the edges. */
+function readFrame(dst, off, center, N) {
+  const s0 = Math.round(center - N / 2), len = A.len, ch = A.chans, nch = A.nch;
+  const i0 = Math.max(0, -s0), i1 = Math.min(N, len - s0);
+  if (i0 > 0) dst.fill(0, off, off + Math.min(N, i0));
+  if (i1 < N) dst.fill(0, off + Math.max(0, i1), off + N);
+  if (i1 <= i0) return;
+  if (nch === 1) { dst.set(ch[0].subarray(s0 + i0, s0 + i1), off + i0); return; }
+  const inv = 1 / nch;
+  for (let i = i0; i < i1; i++) { let v = 0; for (let c = 0; c < nch; c++) v += ch[c][s0 + i]; dst[off + i] = v * inv; }
+}
+/* Row k covers [k*spr, (k+1)*spr). When that spans more audio than one window, K windows are
+   spread across it and the max power per bin is kept, so short events stay visible zoomed out. */
+function framesFor(k, spr, N, maxK) {
+  const span = spr * A.sr, start = k * span, K = Math.max(1, Math.min(maxK, Math.ceil(span / (N / 2))));
+  const centers = new Array(K);
+  for (let j = 0; j < K; j++) centers[j] = start + (j + 0.5) * span / K;
+  return centers;
+}
+/* frames: concatenated raw windows (counts[r] of them for row r) → dB spectra, nb per row.
+   Two real frames share one complex FFT. Runs on the main thread and inside the workers. */
+function spectraFromFrames(T, frames, counts, N) {
+  const { re, im, win, pow } = T, nb = N >> 1, out = new Float32Array(counts.length * nb), sc = 1 / (4 * N * N);
+  let f = 0;
+  for (let r = 0; r < counts.length; r++) {
+    const K = counts[r];
+    pow.fill(0);
+    for (let j = 0; j < K; j += 2) {
+      const two = j + 1 < K, o1 = (f + j) * N;
+      for (let i = 0; i < N; i++) re[i] = frames[o1 + i] * win[i];
+      if (two) { const o2 = o1 + N; for (let i = 0; i < N; i++) im[i] = frames[o2 + i] * win[i]; } else im.fill(0);
+      fft(T);
+      for (let b = 0; b < nb; b++) {
+        const m = b ? N - b : 0, ar = re[b], ai = im[b], br = re[m], bi = im[m];
+        const xr = ar + br, xi = ai - bi, p1 = xr * xr + xi * xi;   // (|X|·2)², the 4 is undone by sc
+        if (p1 > pow[b]) pow[b] = p1;
+        if (two) { const yr = ai + bi, yi = br - ar, p2 = yr * yr + yi * yi; if (p2 > pow[b]) pow[b] = p2; }
+      }
+    }
+    f += K;
+    const o = r * nb;
+    for (let b = 0; b < nb; b++) { const p = pow[b] * sc; out[o + b] = p > 1e-30 ? 10 * Math.log10(p) : -300; }
+  }
+  return out;
+}
+function computeSpan(k, spr, N, maxK) {   // synchronous, main thread
+  const centers = framesFor(k, spr, N, maxK), frames = new Float32Array(centers.length * N);
+  centers.forEach((c, j) => readFrame(frames, j * N, c, N));
+  return spectraFromFrames(fftTables(N), frames, [centers.length], N);
+}
+
+/* Worker pool: the FFTs for the analysis view run in background threads. The main thread only
+   slices out the windows (cheap) so it never has to copy the whole recording to the workers. */
+const WORKER_SRC = `'use strict'; const FFTT = {};
+${fftTables}
+${fft}
+${spectraFromFrames}
+onmessage = e => { const d = e.data, out = spectraFromFrames(fftTables(d.N), d.frames, d.counts, d.N);
+  postMessage({ id: d.id, out }, [out.buffer]); };`;
+const pool = { workers: [], busy: [], jobs: new Map(), nextId: 1, ok: false };
+function initPool() {
+  try {
+    const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'application/javascript' }));
+    const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(url);
+      w.onmessage = e => jobDone(i, e.data);
+      w.onerror = e => { e.preventDefault(); poolFailed(); };
+      pool.workers.push(w); pool.busy.push(0);
+    }
+    pool.ok = true;
+  } catch (e) { pool.ok = false; }
+}
+function poolFailed() {   // e.g. a browser that refuses blob: workers on file:// — compute on the main thread instead
+  if (!pool.ok) return;
+  pool.ok = false; pool.jobs.clear(); A.pending = new Set(); A.complete = false;
+  pool.workers.forEach(w => w.terminate());
+}
+const poolFree = () => pool.busy.reduce((a, b) => a + b, 0) < pool.workers.length * 2;
+function dispatch(job) {
+  const N = job.N, frames = new Float32Array(job.centers.length * N);
+  job.centers.forEach((c, j) => readFrame(frames, j * N, c, N));
+  let wi = 0; for (let i = 1; i < pool.busy.length; i++) if (pool.busy[i] < pool.busy[wi]) wi = i;
+  const id = pool.nextId++;
+  pool.jobs.set(id, { rows: job.rows, key: job.key, nb: N / 2 });
+  pool.busy[wi]++;
+  pool.workers[wi].postMessage({ id, N, counts: job.counts, frames }, [frames.buffer]);
+}
+function jobDone(wi, { id, out }) {
+  pool.busy[wi] = Math.max(0, pool.busy[wi] - 1);
+  const job = pool.jobs.get(id); pool.jobs.delete(id);
+  if (!job || job.key !== A.cacheKey || !A.buf) return;
+  job.rows.forEach((k, i) => { A.pending.delete(k); A.cache.set(k, out.subarray(i * job.nb, (i + 1) * job.nb)); });
+  A.newData = true; A.complete = false;
+}
+
+const totalRows = () => Math.ceil(A.dur / A.spr - 1e-9);
+const fitSpr = () => A.dur / ph;
+const minSpr = () => Math.min(16 / A.sr, fitSpr());
+function viewChanged() { A.dirty = true; A.complete = false; }
+function setSpr(s) {
+  s = Math.min(fitSpr(), Math.max(minSpr(), s));
+  if (s !== A.spr) { A.spr = s; A.cache = new Map(); }
+}
+function clampView() {
+  setSpr(A.spr);
+  A.k0 = Math.max(0, Math.min(Math.max(0, totalRows() - ph), Math.round(A.k0)));
+  viewChanged();
+}
+function fitTime() { setSpr(fitSpr()); A.k0 = 0; clampView(); }
+function zoomTime(yCss, factor) {
+  const r = (yCss - SH) * dpr, t = (A.k0 + r) * A.spr;
+  setSpr(A.spr * factor);
+  A.k0 = Math.round(t / A.spr - r); clampView();
+}
+const timeAtY = y => (A.k0 + Math.floor((y - SH) * dpr) + 0.5) * A.spr;
+
+function getRowApprox(k) {
+  let s = A.cache.get(k);
+  if (s) return s;
+  for (const m of [2, 4, 8, 16, 32]) { s = A.cache.get(k - (k % m)); if (s) return s; }
+  return null;
+}
+function getRow(k) {
+  let s = A.cache.get(k);
+  if (!s) { s = computeSpan(k, A.spr, st.fftSize, 8); A.cache.set(k, s); }
+  return s;
+}
+/* Progressive: coarse rows first (every 32nd row), then refine. Rows go to the worker pool in
+   small batches; without workers they are computed here within a per-frame time budget. */
+function schedule(budget) {
+  const N = st.fftSize, key = A.spr + '|' + N;
+  if (key !== A.cacheKey) { A.cacheKey = key; A.cache = new Map(); A.pending = new Set(); }
+  const maxRows = Math.max(ph + 64, Math.floor(120e6 / (N / 2 * 4)));
+  if (A.cache.size > maxRows) {
+    const margin = Math.floor((maxRows - ph) / 2), lo = A.k0 - margin, hi = A.k0 + ph + margin;
+    for (const k of A.cache.keys()) if (k < lo || k > hi) A.cache.delete(k);
+  }
+  const t0 = performance.now(), end = Math.min(A.k0 + ph, totalRows()), workers = pool.ok;
+  let did = false, done = true, job = null;
+  const flush = () => { if (job) dispatch(job); job = null; };
+  scan:
+  for (const s of [32, 16, 8, 4, 2, 1]) {
+    for (let k = A.k0 - (A.k0 % s); k < end; k += s) {
+      if (A.cache.has(k)) continue;
+      done = false;
+      if (A.pending.has(k)) continue;
+      if (!workers) {
+        A.cache.set(k, computeSpan(k, A.spr, N, 8)); did = true;
+        if (performance.now() - t0 > budget) break scan;
+        continue;
+      }
+      if (!job) { if (!poolFree()) break scan; job = { N, key, rows: [], counts: [], centers: [] }; }
+      const c = framesFor(k, A.spr, N, 8);
+      job.rows.push(k); job.counts.push(c.length); job.centers.push(...c); A.pending.add(k);
+      if (job.rows.length >= 8 || job.centers.length * N >= 1 << 21) flush();
+      if (performance.now() - t0 > budget) break scan;
+    }
+  }
+  flush();
+  if (done) { A.complete = true; updateInfo(); }
+  return did;
+}
+const reproC = document.createElement('canvas');
+function renderAna() {
+  if (A.imgK0 !== A.k0 || A.imgSpr !== A.spr) {
+    // Stretch/shift what is on screen to the new time window as an instant preview;
+    // rows are then repainted as their spectra arrive.
+    reproC.width = pw; reproC.height = ph;
+    reproC.getContext('2d').drawImage(wfC, 0, 0);
+    const c = lutRgb[0];
+    wg.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; wg.fillRect(0, 0, pw, ph);
+    if (A.imgSpr) {
+      const ratio = A.imgSpr / A.spr;
+      wg.imageSmoothingEnabled = ratio > 1;
+      wg.drawImage(reproC, 0, 0, pw, ph, 0, A.imgK0 * ratio - A.k0, pw, ph * ratio);
+    }
+    A.img = wg.getImageData(0, 0, pw, ph); A.u32 = new Uint32Array(A.img.data.buffer);
+    A.imgK0 = A.k0; A.imgSpr = A.spr;
+  }
+  const u = A.u32, tmp = A.tmp, cm = A.colMax, total = totalRows();
+  cm.fill(FLOOR);
+  for (let r = 0; r < ph; r++) {
+    const k = A.k0 + r, base = r * pw;
+    if (k >= total) { u.fill(BGPX, base, base + pw); continue; }
+    const spec = getRowApprox(k);
+    if (!spec) continue;
+    mapSpec(spec, tmp);
+    for (let x = 0; x < pw; x++) { const v = tmp[x]; u[base + x] = lut[level(v)]; if (v > cm[x]) cm[x] = v; }
+  }
+  wg.putImageData(A.img, 0, 0);
+  peak.set(cm);
+}
+function computeOverview() {
+  const rows = Math.max(1, Math.min(1024, Math.ceil(A.len / 256))), nb = OV_N / 2, spr = A.dur / rows;
+  A.ov = new Float32Array(rows * nb); A.ovRows = rows;
+  for (let r = 0; r < rows; r++) A.ov.set(computeSpan(r, spr, OV_N, 16), r * nb);
+  // The overview is only for navigation, so it gets its own contrast instead of floor/ceiling.
+  const smp = []; for (let i = 0; i < A.ov.length; i += 7) if (A.ov[i] > -250) smp.push(A.ov[i]);
+  smp.sort((x, y) => x - y);
+  A.ovMin = smp.length ? smp[Math.floor(smp.length * 0.3)] - 3 : -120;
+  A.ovMax = smp.length ? Math.max(A.ovMin + 20, smp[Math.floor(smp.length * 0.9995)]) : -20;
+  A.ovDirty = true;
+}
+function renderOverview() {
+  const ow = Math.max(1, Math.round(OVW * dpr)), rows = A.ovRows, nb = OV_N / 2;
+  A.ovLog = st.log; A.ovHi = A.sr / 2; A.ovLo = st.log ? Math.max(20, A.sr / OV_N) : 0;
+  const m = makeMap(ow, OV_N, A.sr, A.ovLo, A.ovHi, A.ovLog), tmp = new Float32Array(ow);
+  const c = A.ovCanvas; c.width = ow; c.height = rows;
+  const g = c.getContext('2d'), img = g.createImageData(ow, rows), u = new Uint32Array(img.data.buffer);
+  const k = 255 / (A.ovMax - A.ovMin);
+  for (let r = 0; r < rows; r++) {
+    mapSpecWith(m, A.ov.subarray(r * nb, (r + 1) * nb), tmp);
+    for (let x = 0; x < ow; x++) { const t = (tmp[x] - A.ovMin) * k; u[r * ow + x] = lut[t <= 0 ? 0 : t >= 255 ? 255 : t | 0]; }
+  }
+  g.putImageData(img, 0, 0);
+}
+
+function enterAnalysis(buf, name, kind) {
+  stopPlay(); stopSource();
+  Object.assign(A, { buf, nch: buf.numberOfChannels, len: buf.length, sr: buf.sampleRate, dur: buf.duration,
+                     name, kind, pos: 0, k0: 0, cache: new Map(), cacheKey: '', pending: new Set(), imgK0: 0, imgSpr: 0 });
+  A.chans = Array.from({ length: A.nch }, (_, i) => buf.getChannelData(i));
+  mode = 'ana'; MR = MR_ANA;
+  document.body.classList.add('mode-ana');
+  $('#splash').hidden = true;
+  layout();
+  computeOverview();
+  fitTime();
+  updateAnaBar(); updateSourceButtons(); updateInfo();
+}
+function exitAnalysis(resume = true) {
+  stopPlay();
+  mode = 'live'; MR = MR_LIVE;
+  A.buf = A.chans = A.ov = null; A.cache = new Map(); A.pending = new Set();
+  document.body.classList.remove('mode-ana');
+  layout(); updateSourceButtons(); updateInfo();
+  if (resume) {
+    if (lastKind === 'mic') startMic($('#dev').value || undefined);
+    else if (lastKind === 'test') startTest();
+    else $('#splash').hidden = false;
+  }
+}
+function analyseCapture() {
+  if (!actx || capLen < actx.sampleRate * 0.2) return toast('Nothing captured yet — start the mic or test signal first.');
+  const buf = captureBuffer(), what = curKind || lastKind;
+  resetCapture();
+  enterAnalysis(buf, `${what === 'mic' ? 'Mic' : 'Test'} capture · ${new Date().toLocaleTimeString()}`, what);
+  A.k0 = totalRows();   // start at the most recent audio
+  clampView();
+  A.pos = Math.max(0, A.dur - 5);
+}
+
+/* playback of the analysed audio */
+const playTime = () => A.play ? Math.min(A.dur, A.play.t0 + (actx.currentTime - A.play.c0)) : A.pos;
+function playFrom(t) {
+  stopPlay();
+  if (t >= A.dur - 0.02) t = 0;
+  if (actx.state !== 'running') actx.resume();
+  const n = actx.createBufferSource(); n.buffer = A.buf; n.connect(actx.destination); n.start(0, t);
+  A.play = { n, t0: t, c0: actx.currentTime };
+  n.onended = () => { if (A.play && A.play.n === n) { A.pos = playTime(); A.play = null; updateAnaBar(); } };
+  updateAnaBar();
+}
+function stopPlay() {
+  if (A.play) { const n = A.play.n; A.pos = playTime(); A.play = null; try { n.stop(); } catch (e) {} }
+  updateAnaBar();
+}
+function togglePlay() { A.play ? stopPlay() : playFrom(A.pos); }
+function seek(t) { A.pos = Math.max(0, Math.min(A.dur, t)); if (A.play) playFrom(A.pos); }
+function updateAnaBar() {
+  if (!A.buf) return;
+  $('#anaName').textContent = A.name; $('#anaName').title = A.name;
+  $('#bPlay').textContent = A.play ? 'Pause' : 'Play'; $('#bPlay').classList.toggle('on', !!A.play);
+}
+function saveWav() {
+  const b = A.buf, nch = b.numberOfChannels, len = b.length, rate = b.sampleRate;
+  const ab = new ArrayBuffer(44 + len * nch * 2), v = new DataView(ab);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + len * nch * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nch, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * nch * 2, true); v.setUint16(32, nch * 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, len * nch * 2, true);
+  const ch = Array.from({ length: nch }, (_, i) => b.getChannelData(i));
+  let o = 44;
+  for (let i = 0; i < len; i++) for (let c = 0; c < nch; c++) {
+    const s = Math.max(-1, Math.min(1, ch[c][i])); v.setInt16(o, s < 0 ? s * 32768 : s * 32767, true); o += 2;
+  }
+  const base = A.kind === 'file' ? A.name.replace(/\.[^.]+$/, '') : 'capture-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  download(new Blob([ab], { type: 'audio/wav' }), base + '.wav');
+}
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
 /* ---------- geometry & frequency mapping ---------- */
 const view = $('#view'), specC = $('#spec'), wfC = $('#wf'), ovC = $('#overlay'), readout = $('#readout');
 const sg = specC.getContext('2d'), wg = wfC.getContext('2d'), og = ovC.getContext('2d');
 let dpr = 1, W = 0, H = 0, SH = 0, WH = 0, cssPW = 1, pw = 1, ph = 1;
 let ring = document.createElement('canvas'), rg = ring.getContext('2d'), rowImg, rowU32, dbRing, timeRing,
-    writeRow = 0, filled = 0, row, peak, mapLo, mapHi, mapFrac, fillGrad = null, needRecolor = true;
+    writeRow = 0, filled = 0, row, peak, MAP = null, fillGrad = null, needRecolor = true;
 let fr = [0, 24000], frLog = false;
 
 function fRange() {
@@ -305,19 +695,35 @@ function fRange() {
 const t2f = t => frLog ? fr[0] * Math.pow(fr[1] / fr[0], t) : fr[0] + (fr[1] - fr[0]) * t;
 const f2t = f => frLog ? Math.log(f / fr[0]) / Math.log(fr[1] / fr[0]) : (f - fr[0]) / (fr[1] - fr[0]);
 
+/* Pixel column → FFT bin(s): max over bins when a pixel spans several, interpolate when narrower than a bin. */
+function makeMap(width, N, rate, lo, hi, log) {
+  const binHz = rate / N, nb = N / 2, f = t => log ? lo * Math.pow(hi / lo, t) : lo + (hi - lo) * t;
+  const mLo = new Int32Array(width), mHi = new Int32Array(width), mFrac = new Float32Array(width);
+  for (let x = 0; x < width; x++) {
+    const b0 = f(x / width) / binHz, b1 = f((x + 1) / width) / binHz;
+    const l = Math.round(b0), h = Math.round(b1) - 1;
+    if (h >= l) { mLo[x] = Math.max(0, Math.min(nb - 1, l)); mHi[x] = Math.max(0, Math.min(nb - 1, h)); }
+    else { const c = (b0 + b1) / 2, i = Math.max(0, Math.min(nb - 2, Math.floor(c))); mLo[x] = i; mHi[x] = -1; mFrac[x] = Math.max(0, Math.min(1, c - i)); }
+  }
+  return { lo: mLo, hi: mHi, frac: mFrac };
+}
+function mapSpecWith(m, d, out) {
+  const mLo = m.lo, mHi = m.hi, mFrac = m.frac, n = out.length;
+  for (let x = 0; x < n; x++) {
+    const hi = mHi[x];
+    if (hi >= 0) { let v = d[mLo[x]]; for (let b = mLo[x] + 1; b <= hi; b++) if (d[b] > v) v = d[b]; out[x] = v; }
+    else { const i = mLo[x]; out[x] = d[i] + (d[i + 1] - d[i]) * mFrac[x]; }
+  }
+}
+const mapSpec = (d, out) => mapSpecWith(MAP, d, out);
+function colVal(d, x) {
+  const hi = MAP.hi[x], lo = MAP.lo[x];
+  if (hi >= 0) { let v = d[lo]; for (let b = lo + 1; b <= hi; b++) if (d[b] > v) v = d[b]; return v; }
+  return d[lo] + (d[lo + 1] - d[lo]) * MAP.frac[x];
+}
 function buildMap() {
   fr = fRange(); frLog = st.log;
-  const binHz = sr() / st.fftSize, nb = st.fftSize / 2;
-  mapLo = new Int32Array(pw); mapHi = new Int32Array(pw); mapFrac = new Float32Array(pw);
-  for (let x = 0; x < pw; x++) {
-    const b0 = t2f(x / pw) / binHz, b1 = t2f((x + 1) / pw) / binHz;
-    let lo = Math.round(b0), hi = Math.round(b1) - 1;
-    if (hi >= lo) { mapLo[x] = Math.max(0, Math.min(nb - 1, lo)); mapHi[x] = Math.max(0, Math.min(nb - 1, hi)); }
-    else {   // pixel narrower than a bin: interpolate
-      const c = (b0 + b1) / 2, i = Math.max(0, Math.min(nb - 2, Math.floor(c)));
-      mapLo[x] = i; mapHi[x] = -1; mapFrac[x] = Math.max(0, Math.min(1, c - i));
-    }
-  }
+  MAP = makeMap(pw, st.fftSize, sr(), fr[0], fr[1], frLog);
   $('#fMin').value = Math.round(fr[0]); $('#fMax').value = Math.round(fr[1]);
   updateInfo();
 }
@@ -340,13 +746,18 @@ function layout() {
   dbRing = new Float32Array(pw * ph).fill(FLOOR); timeRing = new Float64Array(ph);
   writeRow = 0; filled = 0;
   row = new Float32Array(pw).fill(FLOOR); peak = new Float32Array(pw).fill(FLOOR);
+  A.img = wg.createImageData(pw, ph); A.u32 = new Uint32Array(A.img.data.buffer);
+  A.colMax = new Float32Array(pw); A.tmp = new Float32Array(pw); A.imgSpr = 0;
   buildMap(); makeGrad(); needRecolor = true;
+  if (mode === 'ana' && A.buf) { clampView(); A.ovDirty = true; }
 }
 
 function axisChanged(oldFr, oldLog) {
   buildMap();
+  save();
+  if (mode === 'ana') { A.dirty = true; if (oldLog !== frLog) A.ovDirty = true; return; }
   if (!dbRing) return;
-  // Resample the stored history into the new frequency axis so it isn't lost.
+  // Live: resample the stored history into the new frequency axis so it isn't lost.
   if (oldFr && (oldFr[0] !== fr[0] || oldFr[1] !== fr[1] || oldLog !== frLog)) {
     const colMap = new Int32Array(pw);
     for (let x = 0; x < pw; x++) {
@@ -361,23 +772,35 @@ function axisChanged(oldFr, oldLog) {
     }
     dbRing = dst; peak.fill(FLOOR); needRecolor = true;
   }
-  save();
 }
 function setRange(lo, hi) {
   const old = fr.slice(), oldLog = frLog, nyq = sr() / 2;
   st.fMin = lo; st.fMax = hi >= nyq - 0.5 ? 0 : hi;
   axisChanged(old, oldLog);
 }
-
-/* ---------- per-frame processing ---------- */
-function computeRow() {
-  const d = fData;
-  for (let x = 0; x < pw; x++) {
-    const hi = mapHi[x];
-    if (hi >= 0) { let m = d[mapLo[x]]; for (let b = mapLo[x] + 1; b <= hi; b++) if (d[b] > m) m = d[b]; row[x] = m; }
-    else { const i = mapLo[x]; row[x] = d[i] + (d[i + 1] - d[i]) * mapFrac[x]; }
+function zoomFreq(px, d) {
+  const f = t2f((px - ML) / cssPW), k = Math.exp(d * 0.0015), [a, b] = fr, nyq = sr() / 2;
+  let lo, hi;
+  if (frLog) { const la = Math.log(a), lb = Math.log(b), lf = Math.log(f); lo = Math.exp(lf - (lf - la) * k); hi = Math.exp(lf + (lb - lf) * k); }
+  else { lo = f - (f - a) * k; hi = f + (b - f) * k; }
+  lo = Math.max(0, lo); hi = Math.min(nyq, hi);
+  if (hi - lo < sr() / st.fftSize * 8) return;
+  setRange(lo, hi);
+}
+function panFreqFrom([a, b], dxCss) {   // content follows the pointer
+  const dx = dxCss / cssPW, nyq = sr() / 2;
+  if (frLog) {
+    const k = Math.pow(b / a, -dx), min = Math.max(sr() / st.fftSize, 1); let lo = a * k, hi = b * k;
+    if (lo < min) { hi *= min / lo; lo = min; } if (hi > nyq) { lo *= nyq / hi; hi = nyq; }
+    setRange(lo, hi);
+  } else {
+    const d = -dx * (b - a); let lo = a + d, hi = b + d;
+    if (lo < 0) { hi -= lo; lo = 0; } if (hi > nyq) { lo -= hi - nyq; hi = nyq; }
+    setRange(lo, hi);
   }
 }
+
+/* ---------- live per-frame processing ---------- */
 const level = v => { const t = (v - st.minDb) / (st.maxDb - st.minDb) * 255; return t <= 0 ? 0 : t >= 255 ? 255 : t | 0; };
 function pushRow(now) {
   writeRow = (writeRow - 1 + ph) % ph;
@@ -413,19 +836,25 @@ function freqTicks() {
 }
 const fmtTick = f => f >= 1000 ? +(f / 1000).toFixed(3) + 'k' : String(+f.toFixed(1));
 const fmtHz = f => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 2 : 3) + ' kHz' : f.toFixed(1) + ' Hz';
+const fmtDb = v => v > -250 ? v.toFixed(1) + ' dB' : '—';
+function fmtTime(t, dec = 2) {
+  const p = Math.pow(10, dec); t = Math.round(Math.max(0, t) * p) / p;
+  const m = Math.floor(t / 60), s = (t - m * 60).toFixed(dec);
+  return m + ':' + s.padStart(dec ? dec + 3 : 2, '0');
+}
 function makeGrad() {
   const y0 = SPEC_TOP, y1 = SH - SPEC_AXIS;
   fillGrad = sg.createLinearGradient(0, y1, 0, y0);
   for (let i = 0; i <= 8; i++) { const c = lutRgb[Math.round(i / 8 * 255)]; fillGrad.addColorStop(i / 8, `rgba(${c[0]},${c[1]},${c[2]},${0.25 + i / 8 * 0.45})`); }
 }
 
+let sliceT = 0;
 function drawSpectrum() {
   const g = sg, x0 = ML, x1 = W - MR, y0 = SPEC_TOP, y1 = SH - SPEC_AXIS, h = y1 - y0, rng = st.maxDb - st.minDb;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = '#0b0e14'; g.fillRect(0, 0, W, SH);
   g.fillStyle = '#0e131c'; g.fillRect(x0, y0, cssPW, h);
   g.font = '11px system-ui, sans-serif'; g.lineWidth = 1;
-  // dB grid
   const dbStep = niceStep(rng / Math.max(2, h / 28));
   g.textAlign = 'right'; g.textBaseline = 'middle';
   for (let d = Math.ceil(st.minDb / dbStep) * dbStep; d <= st.maxDb + 1e-9; d += dbStep) {
@@ -433,18 +862,16 @@ function drawSpectrum() {
     g.strokeStyle = '#1c2433'; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke();
     g.fillStyle = '#8592a8'; g.fillText(String(+d.toFixed(1)), x0 - 6, y);
   }
-  // frequency grid
   g.textAlign = 'center'; g.textBaseline = 'top';
   let lastR = -1e9;
   for (const f of freqTicks()) {
     const x = Math.round(x0 + f2t(f) * cssPW) + 0.5;
     g.strokeStyle = '#1c2433'; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke();
     const s = fmtTick(f), w = g.measureText(s).width;
-    if (x - w / 2 > lastR + 6 && x + w / 2 < W) { g.fillStyle = '#8592a8'; g.fillText(s, x, y1 + 5); lastR = x + w / 2; }
+    if (x - w / 2 > lastR + 6 && x + w / 2 < x1 + 10) { g.fillStyle = '#8592a8'; g.fillText(s, x, y1 + 5); lastR = x + w / 2; }
   }
   g.textAlign = 'left'; g.fillStyle = '#5d6a80'; g.fillText('Hz', 6, y1 + 5);
   g.textBaseline = 'top'; g.fillText('dBFS', 6, 2);
-  // spectrum trace
   g.save(); g.beginPath(); g.rect(x0, y0, cssPW, h); g.clip();
   const yOf = v => y1 - (v - st.minDb) / rng * h;
   g.beginPath(); g.moveTo(x0, y1 + 2);
@@ -461,6 +888,10 @@ function drawSpectrum() {
   }
   g.restore();
   g.strokeStyle = '#2a3446'; g.strokeRect(x0 + 0.5, y0 + 0.5, cssPW - 1, h - 1);
+  if (mode === 'ana') {
+    g.textAlign = 'right'; g.textBaseline = 'top'; g.fillStyle = '#c3cede';
+    g.fillText(`slice @ ${fmtTime(sliceT, 3)}` + (st.peak ? '   ·   peak = max over visible time' : ''), x1 - 8, y0 + 6);
+  }
 }
 
 function drawWaterfall() {
@@ -470,37 +901,73 @@ function drawWaterfall() {
 }
 
 const NICE_T = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+const ANA_T = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 const fmtSec = s => s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : (+s.toFixed(1)) + 's';
 let hover = null;
+const ovX = () => W - MR + 8;
+
+function drawTimeAxisLive(g) {
+  if (filled <= 1) return;
+  const newest = timeRing[writeRow], span = (newest - timeRing[(writeRow + filled - 1) % ph]) / 1000;
+  const want = span / (filled / dpr) * 55;
+  const step = NICE_T.find(s => s >= want) || 3600;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  let prevK = 0;
+  for (let y = 1; y < filled; y++) {
+    const k = Math.floor((newest - timeRing[(writeRow + y) % ph]) / 1000 / step);
+    if (k !== prevK) {
+      prevK = k;
+      const yc = Math.round(SH + y / dpr) + 0.5;
+      if (yc > SH + 18 && yc < H - 6) {
+        g.strokeStyle = '#3a465c'; g.beginPath(); g.moveTo(ML - 5, yc); g.lineTo(ML, yc); g.stroke();
+        g.fillStyle = '#8592a8'; g.fillText('-' + fmtSec(k * step), ML - 7, yc);
+      }
+    }
+  }
+}
+function drawTimeAxisAna(g) {
+  const t0 = A.k0 * A.spr, t1 = Math.min(A.dur, (A.k0 + ph) * A.spr);
+  const step = ANA_T.find(s => s >= A.spr * dpr * 55) || 3600;
+  const dec = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let i = Math.ceil(t0 / step - 1e-9); i * step <= t1 + 1e-9; i++) {
+    const yc = Math.round(SH + (i * step / A.spr - A.k0) / dpr) + 0.5;
+    if (yc < SH + 16 || yc > H - 6) continue;
+    g.strokeStyle = '#3a465c'; g.beginPath(); g.moveTo(ML - 5, yc); g.lineTo(ML, yc); g.stroke();
+    g.fillStyle = '#8592a8'; g.fillText(fmtTime(i * step, dec), ML - 7, yc);
+  }
+  // play position
+  const pt = playTime(), yp = SH + (pt / A.spr - A.k0) / dpr;
+  if (yp >= SH && yp <= H) {
+    g.strokeStyle = A.play ? '#7fc0ff' : 'rgba(127,192,255,.6)'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(ML - 6, yp); g.lineTo(W - MR, yp); g.stroke(); g.lineWidth = 1;
+    g.fillStyle = '#7fc0ff'; g.beginPath(); g.moveTo(ML - 7, yp - 4); g.lineTo(ML - 1, yp); g.lineTo(ML - 7, yp + 4); g.fill();
+  }
+  // overview strip with the current viewport
+  const ox = ovX(), oy = SH, ow = OVW, oh = H - SH;
+  g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillStyle = '#5d6a80'; g.fillText('overview', ox + ow, SH - 4);
+  g.imageSmoothingEnabled = true; g.drawImage(A.ovCanvas, ox, oy, ow, oh);
+  const ovT = f => Math.max(0, Math.min(1, A.ovLog ? Math.log(Math.max(f, A.ovLo) / A.ovLo) / Math.log(A.ovHi / A.ovLo) : (f - A.ovLo) / (A.ovHi - A.ovLo)));
+  const vy0 = oy + Math.min(1, t0 / A.dur) * oh, vy1 = oy + Math.min(1, (A.k0 + ph) * A.spr / A.dur) * oh;
+  const vx0 = ox + ovT(fr[0]) * ow, vx1 = ox + ovT(fr[1]) * ow;
+  g.fillStyle = 'rgba(5,7,12,.55)';
+  g.fillRect(ox, oy, ow, vy0 - oy); g.fillRect(ox, vy1, ow, oy + oh - vy1);
+  g.fillRect(ox, vy0, vx0 - ox, vy1 - vy0); g.fillRect(vx1, vy0, ox + ow - vx1, vy1 - vy0);
+  g.strokeStyle = '#fff'; g.strokeRect(vx0 + 0.5, vy0 + 0.5, Math.max(1, vx1 - vx0 - 1), Math.max(2, vy1 - vy0 - 1));
+  const py = oy + pt / A.dur * oh;
+  g.strokeStyle = '#7fc0ff'; g.beginPath(); g.moveTo(ox - 3, py); g.lineTo(ox + ow, py); g.stroke();
+  g.strokeStyle = '#2a3446'; g.strokeRect(ox + 0.5, oy + 0.5, ow - 1, oh - 1);
+}
 
 function drawOverlay(withCursor) {
   const g = og;
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   g.font = '11px system-ui, sans-serif'; g.lineWidth = 1;
-  // faint frequency grid over the waterfall
   g.strokeStyle = 'rgba(255,255,255,.07)';
   for (const f of freqTicks()) { const x = Math.round(ML + f2t(f) * cssPW) + 0.5; g.beginPath(); g.moveTo(x, SH); g.lineTo(x, H); g.stroke(); }
-  // time axis
   g.fillStyle = '#5d6a80'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('time', 6, SH + 2);
-  if (filled > 1) {
-    const newest = timeRing[writeRow], span = (newest - timeRing[(writeRow + filled - 1) % ph]) / 1000;
-    const want = span / (filled / dpr) * 55;
-    const step = NICE_T.find(s => s >= want) || 3600;
-    g.textAlign = 'right'; g.textBaseline = 'middle';
-    let prevK = 0;
-    for (let y = 1; y < filled; y++) {
-      const k = Math.floor((newest - timeRing[(writeRow + y) % ph]) / 1000 / step);
-      if (k !== prevK) {
-        prevK = k;
-        const yc = Math.round(SH + y / dpr) + 0.5;
-        if (yc > SH + 18 && yc < H - 6) {
-          g.strokeStyle = '#3a465c'; g.beginPath(); g.moveTo(ML - 5, yc); g.lineTo(ML, yc); g.stroke();
-          g.fillStyle = '#8592a8'; g.fillText('-' + fmtSec(k * step), ML - 7, yc);
-        }
-      }
-    }
-  }
-  // cursor + readout
+  if (mode === 'ana' && A.buf) drawTimeAxisAna(g); else drawTimeAxisLive(g);
+
   readout.style.display = 'none';
   if (!withCursor || !hover) return;
   const { x, y } = hover;
@@ -508,55 +975,100 @@ function drawOverlay(withCursor) {
   const t = (x - ML) / cssPW, f = t2f(t), col = Math.min(pw - 1, Math.max(0, Math.floor(t * pw)));
   g.strokeStyle = 'rgba(255,255,255,.55)'; g.setLineDash([4, 3]);
   g.beginPath(); g.moveTo(Math.round(x) + 0.5, SPEC_TOP); g.lineTo(Math.round(x) + 0.5, H); g.stroke();
-  let html = `<b>${fmtHz(f)}</b><br>live ${row[col] > FLOOR + 1 ? row[col].toFixed(1) + ' dB' : '—'}`;
-  if (st.peak) html += ` · peak ${peak[col] > FLOOR + 1 ? peak[col].toFixed(1) + ' dB' : '—'}`;
-  if (y >= SH) {
-    g.beginPath(); g.moveTo(ML, Math.round(y) + 0.5); g.lineTo(W - MR, Math.round(y) + 0.5); g.stroke();
-    const r = Math.floor((y - SH) * dpr);
-    if (r < filled) {
-      const idx = (writeRow + r) % ph, v = dbRing[idx * pw + col];
-      html += `<br>at -${((timeRing[writeRow] - timeRing[idx]) / 1000).toFixed(2)} s: <b>${v > FLOOR + 1 ? v.toFixed(1) + ' dB' : '—'}</b>`;
+  let html = `<b>${fmtHz(f)}</b>`;
+  const hline = () => { g.beginPath(); g.moveTo(ML, Math.round(y) + 0.5); g.lineTo(W - MR, Math.round(y) + 0.5); g.stroke(); };
+  if (mode === 'ana' && A.buf) {
+    if (y >= SH) {
+      hline();
+      const k = A.k0 + Math.floor((y - SH) * dpr);
+      if (k < totalRows()) { const spec = getRowApprox(k); html += `<br>${fmtTime((k + 0.5) * A.spr, 3)} · <b>${spec ? fmtDb(colVal(spec, col)) : '…'}</b>`; }
+    } else {
+      html += `<br>slice ${fmtDb(row[col])}` + (st.peak ? ` · view max ${fmtDb(peak[col])}` : '');
     }
-  } else if (y >= SPEC_TOP && y <= SH - SPEC_AXIS) {
-    const db = st.minDb + (SH - SPEC_AXIS - y) / (SH - SPEC_AXIS - SPEC_TOP) * (st.maxDb - st.minDb);
-    g.beginPath(); g.moveTo(ML, Math.round(y) + 0.5); g.lineTo(W - MR, Math.round(y) + 0.5); g.stroke();
-    html += `<br>cursor ${db.toFixed(1)} dB`;
+  } else {
+    html += `<br>live ${fmtDb(row[col])}` + (st.peak ? ` · peak ${fmtDb(peak[col])}` : '');
+    if (y >= SH) {
+      hline();
+      const r = Math.floor((y - SH) * dpr);
+      if (r < filled) {
+        const idx = (writeRow + r) % ph, v = dbRing[idx * pw + col];
+        html += `<br>at -${((timeRing[writeRow] - timeRing[idx]) / 1000).toFixed(2)} s: <b>${fmtDb(v)}</b>`;
+      }
+    }
+  }
+  if (y >= SPEC_TOP && y <= SH - SPEC_AXIS) {
+    hline();
+    html += `<br>cursor ${(st.minDb + (SH - SPEC_AXIS - y) / (SH - SPEC_AXIS - SPEC_TOP) * (st.maxDb - st.minDb)).toFixed(1)} dB`;
   }
   g.setLineDash([]);
   readout.innerHTML = html; readout.style.display = 'block';
   const rw = readout.offsetWidth, rh = readout.offsetHeight;
-  readout.style.left = (x + 14 + rw > W ? x - 14 - rw : x + 14) + 'px';
+  readout.style.left = (x + 14 + rw > W - MR ? x - 14 - rw : x + 14) + 'px';
   readout.style.top = Math.max(4, Math.min(H - rh - 4, y + 14)) + 'px';
 }
 
 /* ---------- main loop ---------- */
-let last = performance.now(), acc = 0, rowCount = 0, rowRate = 0, rateT = last;
-function frame(now) {
-  requestAnimationFrame(frame);
-  if (!dbRing) return;
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+let last = performance.now(), acc = 0, rowCount = 0, rowRate = 0, rateT = last, lastTimeStr = '';
+function liveFrame(now, dt) {
   if (analyser && curKind && !st.paused) {
     analyser.getFloatFrequencyData(fData);
     for (let i = 0; i < fData.length; i++) if (!(fData[i] > FLOOR)) fData[i] = FLOOR;
-    computeRow();
+    mapSpec(fData, row);
     const decay = PEAK_DECAY * dt;
     for (let x = 0; x < pw; x++) { const p = peak[x] - decay; peak[x] = row[x] > p ? row[x] : p; }
     acc += st.speed;
     while (acc >= 1) { acc -= 1; pushRow(now); }
   }
-  if (now - rateT > 1000) { rowRate = rowCount * 1000 / (now - rateT); rowCount = 0; rateT = now; updateInfo(); }
   if (needRecolor) { needRecolor = false; recolorAll(); }
-  drawSpectrum(); drawWaterfall(); drawOverlay(true);
+  drawWaterfall();
+}
+function anaFrame() {
+  if (needRecolor) { needRecolor = false; A.dirty = true; }
+  if (A.play && !drag) {   // keep the play position in view
+    const r = playTime() / A.spr - A.k0;
+    if (r > ph * 0.92 || r < 0) { A.k0 = Math.floor(playTime() / A.spr - ph * 0.08); clampView(); }
+  }
+  if (!A.complete && schedule(8)) A.newData = true;
+  const now = performance.now();
+  if (A.dirty || (A.newData && (A.complete || now - A.lastRender > 90))) {
+    A.dirty = A.newData = false; A.lastRender = now; renderAna();
+  }
+  if (A.ovDirty) { A.ovDirty = false; renderOverview(); }
+  // spectrum panel: slice under the cursor, otherwise at the play position
+  const hk = hover && !drag && hover.y >= SH && hover.x >= ML && hover.x <= W - MR ? A.k0 + Math.floor((hover.y - SH) * dpr) : -1;
+  const k = hk >= 0 ? hk : Math.min(totalRows() - 1, Math.floor(playTime() / A.spr));
+  if (k >= 0 && k < totalRows()) { mapSpec(getRow(k), row); sliceT = (k + 0.5) * A.spr; } else row.fill(FLOOR);
+  const ts = `${fmtTime(playTime(), 2)} / ${fmtTime(A.dur, 2)}`;
+  if (ts !== lastTimeStr) { lastTimeStr = ts; $('#anaTime').textContent = ts; }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!dbRing) return;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (mode === 'ana' && A.buf) anaFrame(); else liveFrame(now, dt);
+  if (now - rateT > 1000) { rowRate = rowCount * 1000 / (now - rateT); rowCount = 0; rateT = now; updateInfo(); }
+  drawSpectrum(); drawOverlay(true);
 }
 
 /* ---------- UI ---------- */
 function updateInfo() {
   const binHz = sr() / st.fftSize;
-  $('#info').textContent = `${sr()} Hz · ${binHz.toFixed(2)} Hz/bin · ${(st.fftSize / sr() * 1000).toFixed(0)} ms window` +
-    (curKind && !st.paused ? ` · ${Math.round(rowRate)} rows/s` : st.paused ? ' · paused' : '');
+  let s = `${sr()} Hz · ${binHz.toFixed(2)} Hz/bin · ${(st.fftSize / sr() * 1000).toFixed(0)} ms window`;
+  if (mode === 'ana' && A.buf) s += ` · showing ${fmtTime(Math.min(A.dur, ph * A.spr), 2)}` + (A.complete ? '' : ' · rendering…');
+  else {
+    s += curKind && !st.paused ? ` · ${Math.round(rowRate)} rows/s` : st.paused ? ' · paused' : '';
+    const capS = actx ? capLen / actx.sampleRate : 0, b = $('#bAna');
+    b.hidden = capS < 0.2;
+    b.textContent = `Analyse ${fmtTime(capS, 0)}`;
+  }
+  $('#info').textContent = s;
 }
 let toastT;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', 9000); }
+function toast(msg, info = false, ms = 9000) {
+  const t = $('#toast'); t.textContent = msg; t.className = info ? 'info' : ''; t.style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(hideToast, ms);
+}
+function hideToast() { $('#toast').style.display = 'none'; }
 
 function syncControls() {
   $('#fft').value = st.fftSize; $('#smooth').value = st.smoothing;
@@ -576,41 +1088,48 @@ function setDb(min, max) {
 }
 function togglePause() { st.paused = !st.paused; syncControls(); updateInfo(); }
 function autoLevel() {
-  // sample the last ~2 s of history (plus the live row) so one quiet frame doesn't skew it
-  const v = Array.from(row).filter(x => x > -200), n = Math.min(filled, Math.round(rowRate * 2) || 120);
-  const stride = Math.max(1, Math.floor(pw / 512));
-  for (let r = 0; r < n; r++) {
-    const base = ((writeRow + r) % ph) * pw;
-    for (let x = 0; x < pw; x += stride) { const d = dbRing[base + x]; if (d > -200) v.push(d); }
+  const v = [], stride = Math.max(1, Math.floor(pw / 512));
+  if (mode === 'ana' && A.buf) {   // everything currently visible
+    const end = Math.min(ph, totalRows() - A.k0), step = Math.max(1, Math.floor(end / 200));
+    for (let r = 0; r < end; r += step) {
+      const spec = getRowApprox(A.k0 + r); if (!spec) continue;
+      mapSpec(spec, A.tmp);
+      for (let x = 0; x < pw; x += stride) if (A.tmp[x] > -200) v.push(A.tmp[x]);
+    }
+  } else {   // the last ~2 s of history plus the live row, so one quiet frame doesn't skew it
+    for (const x of row) if (x > -200) v.push(x);
+    const n = Math.min(filled, Math.round(rowRate * 2) || 120);
+    for (let r = 0; r < n; r++) {
+      const base = ((writeRow + r) % ph) * pw;
+      for (let x = 0; x < pw; x += stride) { const d = dbRing[base + x]; if (d > -200) v.push(d); }
+    }
   }
   v.sort((a, b) => a - b);
   if (v.length < 10) return toast('No signal to level against yet.');
   const lo = v[Math.floor(v.length * 0.1)], hi = v[Math.floor(v.length * 0.9995)];
   setDb(Math.floor((lo - 10) / 5) * 5, Math.ceil((hi + 5) / 5) * 5);
 }
-function clearHistory() { dbRing.fill(FLOOR); timeRing.fill(0); filled = 0; peak.fill(FLOOR); needRecolor = true; }
+function clearHistory() { dbRing.fill(FLOOR); timeRing.fill(0); filled = 0; peak.fill(FLOOR); needRecolor = true; resetCapture(); updateInfo(); }
 function savePng() {
   drawOverlay(false);
   const c = document.createElement('canvas'); c.width = ovC.width; c.height = ovC.height;
   const g = c.getContext('2d');
   g.fillStyle = '#0b0e14'; g.fillRect(0, 0, c.width, c.height);
   g.drawImage(specC, 0, 0); g.drawImage(wfC, Math.round(ML * dpr), Math.round(SH * dpr)); g.drawImage(ovC, 0, 0);
-  c.toBlob(b => {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(b);
-    a.download = `waterfall-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`;
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  });
+  c.toBlob(b => download(b, `waterfall-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`));
 }
+function resetView() { setRange(0, sr() / 2); if (mode === 'ana') fitTime(); }
 
 $('#bMic').onclick = () => startMic($('#dev').value || undefined);
 $('#bFile').onclick = () => $('#fileIn').click();
 $('#bTest').onclick = startTest;
 $('#bStop').onclick = stopSource;
+$('#bAna').onclick = analyseCapture;
 $('#fileIn').onchange = e => { const f = e.target.files[0]; if (f) startFile(f); e.target.value = ''; };
 $('#dev').onchange = e => startMic(e.target.value);
 document.querySelectorAll('#splash [data-act]').forEach(b => b.onclick = () =>
   ({ mic: () => startMic(), file: () => $('#fileIn').click(), test: startTest })[b.dataset.act]());
-$('#fft').onchange = e => { st.fftSize = +e.target.value; applyAnalyser(); };
+$('#fft').onchange = e => { st.fftSize = +e.target.value; applyAnalyser(); if (mode === 'ana') viewChanged(); };
 $('#smooth').oninput = e => { st.smoothing = +e.target.value; if (analyser) analyser.smoothingTimeConstant = st.smoothing; save(); };
 $('#minDb').oninput = e => { const v = +e.target.value; setDb(v, Math.max(st.maxDb, v + 5)); };
 $('#maxDb').oninput = e => { const v = +e.target.value; setDb(Math.min(st.minDb, v - 5), v); };
@@ -621,61 +1140,90 @@ $('#fMin').onchange = $('#fMax').onchange = () => {
   if (!(hi > lo)) { $('#fMin').value = Math.round(fr[0]); $('#fMax').value = Math.round(fr[1]); return toast('Max frequency must be above min.'); }
   setRange(lo, hi);
 };
-$('#cmap').onchange = e => { st.cmap = e.target.value; buildLut(); makeGrad(); needRecolor = true; save(); };
+$('#cmap').onchange = e => { st.cmap = e.target.value; buildLut(); makeGrad(); needRecolor = true; A.ovDirty = true; save(); };
 $('#speed').onchange = e => { st.speed = +e.target.value; save(); };
-$('#peak').onchange = e => { st.peak = e.target.checked; peak.fill(FLOOR); save(); };
+$('#peak').onchange = e => { st.peak = e.target.checked; if (mode === 'live') peak.fill(FLOOR); save(); };
 $('#mon').onchange = e => { st.monitor = e.target.checked; applyMonitor(); save(); };
 $('#bPause').onclick = togglePause;
 $('#bClear').onclick = clearHistory;
 $('#bPng').onclick = savePng;
+$('#bLive').onclick = () => exitAnalysis(true);
+$('#bPlay').onclick = togglePlay;
+$('#bFit').onclick = resetView;
+$('#bWav').onclick = saveWav;
 
 document.addEventListener('keydown', e => {
   if (e.target.matches('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  if (k === ' ') { e.preventDefault(); togglePause(); }
-  else if (k === 'l') { $('#scale').value = st.log ? 'lin' : 'log'; $('#scale').onchange({ target: $('#scale') }); }
+  const k = e.key.toLowerCase(), ana = mode === 'ana' && A.buf;
+  if (k === 'l') { $('#scale').value = st.log ? 'lin' : 'log'; $('#scale').onchange({ target: $('#scale') }); }
   else if (k === 'a') autoLevel();
-  else if (k === 'c') clearHistory();
   else if (k === 's') savePng();
+  else if (!ana) {
+    if (k === ' ') { e.preventDefault(); togglePause(); }
+    else if (k === 'c') clearHistory();
+    else if (k === 'enter') analyseCapture();
+  } else {
+    const scroll = d => { A.k0 += d; clampView(); };
+    if (k === ' ') { e.preventDefault(); togglePlay(); }
+    else if (k === 'escape') exitAnalysis(true);
+    else if (k === 'f') resetView();
+    else if (k === 'home') scroll(-1e12);
+    else if (k === 'end') scroll(1e12);
+    else if (k === 'arrowup') { e.preventDefault(); scroll(-Math.round(ph / 10)); }
+    else if (k === 'arrowdown') { e.preventDefault(); scroll(Math.round(ph / 10)); }
+    else if (k === 'pageup') { e.preventDefault(); scroll(-Math.round(ph * 0.9)); }
+    else if (k === 'pagedown') { e.preventDefault(); scroll(Math.round(ph * 0.9)); }
+    else if (k === '+' || k === '=') zoomTime(SH + WH / 2, 1 / 1.5);
+    else if (k === '-' || k === '_') zoomTime(SH + WH / 2, 1.5);
+  }
 });
 
-/* pointer: hover readout, wheel zoom, drag pan */
+/* pointer: hover readout, wheel zoom/scroll, drag pan, click to seek, overview navigation */
 const local = e => { const r = view.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const inPlot = p => p.x >= ML && p.x <= W - MR;
+const inOv = p => mode === 'ana' && A.buf && p.x >= ovX() - 4 && p.x <= ovX() + OVW + 4 && p.y >= SH;
+const ovNav = y => { const t = (y - SH) / (H - SH) * A.dur; A.k0 = Math.round(t / A.spr - ph / 2); clampView(); };
 let drag = null;
 view.addEventListener('pointermove', e => {
-  hover = local(e);
-  if (drag) {
-    const dx = (hover.x - drag.x) / cssPW, [a, b] = drag.fr, nyq = sr() / 2;
-    if (frLog) {
-      let k = Math.pow(b / a, -dx), lo = a * k, hi = b * k; const min = Math.max(sr() / st.fftSize, 1);
-      if (lo < min) { hi *= min / lo; lo = min; } if (hi > nyq) { lo *= nyq / hi; hi = nyq; }
-      setRange(lo, hi);
-    } else {
-      let d = -dx * (b - a), lo = a + d, hi = b + d;
-      if (lo < 0) { hi -= lo; lo = 0; } if (hi > nyq) { lo -= hi - nyq; hi = nyq; }
-      setRange(lo, hi);
-    }
-  }
+  const p = hover = local(e);
+  view.style.cursor = inOv(p) ? 'pointer' : drag && drag.moved ? 'grabbing' : 'crosshair';
+  if (!drag) return;
+  if (drag.kind === 'ov') return ovNav(p.y);
+  if (!drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) > 3) drag.moved = true;
+  if (!drag.moved) return;
+  if (p.x !== drag.lx) { panFreqFrom(drag.fr, p.x - drag.x); drag.lx = p.x; }
+  if (mode === 'ana' && drag.wf) { A.k0 = drag.k0 - Math.round((p.y - drag.y) * dpr); clampView(); }
 });
 view.addEventListener('pointerleave', () => { if (!drag) hover = null; });
 view.addEventListener('pointerdown', e => {
   if (e.button !== 0 || e.target.closest('#splash')) return;
-  const p = local(e); if (p.x < ML || p.x > W - MR) return;
-  drag = { x: p.x, fr: fr.slice() }; view.setPointerCapture(e.pointerId);
+  const p = local(e);
+  if (inOv(p)) { drag = { kind: 'ov' }; ovNav(p.y); }
+  else if (inPlot(p)) drag = { kind: 'plot', x: p.x, y: p.y, lx: p.x, fr: fr.slice(), k0: A.k0, wf: p.y >= SH, moved: false };
+  else return;
+  view.setPointerCapture(e.pointerId);
 });
-view.addEventListener('pointerup', e => { drag = null; try { view.releasePointerCapture(e.pointerId); } catch (_) {} });
-view.addEventListener('dblclick', e => { if (!e.target.closest('#splash')) setRange(0, sr() / 2); });
+view.addEventListener('pointerup', e => {
+  if (drag && drag.kind === 'plot' && !drag.moved && drag.wf && mode === 'ana' && A.buf) seek(timeAtY(drag.y));
+  drag = null; try { view.releasePointerCapture(e.pointerId); } catch (_) {}
+});
+view.addEventListener('dblclick', e => { if (!e.target.closest('#splash') && !inOv(local(e))) resetView(); });
 view.addEventListener('wheel', e => {
-  const p = local(e); if (p.x < ML || p.x > W - MR || e.target.closest('#splash')) return;
+  if (e.target.closest('#splash')) return;
+  const p = local(e), unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? WH : 1;
+  let dx = e.deltaX * unit, dy = e.deltaY * unit;
+  const ana = mode === 'ana' && A.buf;
+  if (ana && inOv(p)) { e.preventDefault(); A.k0 += Math.round(dy * dpr * 4); clampView(); return; }
+  if (!inPlot(p)) return;
   e.preventDefault();
-  const f = t2f((p.x - ML) / cssPW), k = Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), [a, b] = fr, nyq = sr() / 2;
-  const minW = sr() / st.fftSize * 8;
-  let lo, hi;
-  if (frLog) { const la = Math.log(a), lb = Math.log(b), lf = Math.log(f); lo = Math.exp(lf - (lf - la) * k); hi = Math.exp(lf + (lb - lf) * k); }
-  else { lo = f - (f - a) * k; hi = f + (b - f) * k; }
-  lo = Math.max(0, lo); hi = Math.min(nyq, hi);
-  if (hi - lo < minW) return;
-  setRange(lo, hi);
+  if (ana && p.y >= SH && !e.altKey) {
+    if (e.ctrlKey || e.metaKey) return zoomTime(p.y, Math.exp(dy * 0.004));
+    if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+    if (dx) panFreqFrom(fr.slice(), -dx);
+    if (dy) { A.k0 += Math.round(dy * dpr); clampView(); }
+    return;
+  }
+  zoomFreq(p.x, dy || dx);
 }, { passive: false });
 
 /* drag & drop files */
@@ -689,7 +1237,7 @@ window.addEventListener('drop', e => {
 });
 
 /* ---------- boot ---------- */
-buildLut(); syncControls();
+buildLut(); syncControls(); initPool();
 new ResizeObserver(layout).observe(view);
 layout();
 requestAnimationFrame(frame);

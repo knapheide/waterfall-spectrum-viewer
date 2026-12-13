@@ -5,23 +5,47 @@ Open `waterfall.html` in any modern browser — no build step, no server, works 
 
 ## Features
 
-- **Sources:** microphone/line input (with device picker), audio files (button or drag & drop), built-in test signal
-- Live spectrum with peak hold, scrolling waterfall with time axis
-- Linear or log frequency axis; scroll to zoom, drag to pan, double-click to reset
-- FFT size 256–32768, smoothing, adjustable floor/ceiling with **Auto** level
-- Colormaps: Turbo, Viridis, Inferno, Magma, Classic, Gray — history recolours live
-- Hover readout of frequency, live/peak level and historical level
-- Export PNG; settings persist in `localStorage`
+- **Live view:** microphone/line input (with device picker) or built-in test signal, scrolling waterfall
+  with peak-hold spectrum, adjustable speed and smoothing
+- **Analysis view:** audio files open *whole* and immediately; zoom and scroll freely in time and frequency
+  - Live input is captured continuously (last 5 minutes) — press **Analyse** to open it in the same view
+  - Overview strip of the whole recording with the current viewport; click/drag it to jump
+  - Playback with a moving play position; click the spectrogram to set where playback starts
+  - Spectrum panel shows the slice under the cursor plus the max over the visible time
+  - Export the audio as WAV (handy for mic captures)
+- Linear or log frequency axis, FFT size 256–32768, adjustable floor/ceiling with **Auto** level
+- Colormaps: Turbo, Viridis, Inferno, Magma, Classic, Gray
+- Hover readout of frequency, time and level; PNG export; settings persist in `localStorage`
 
-## Keyboard
+## Controls
 
-| Key   | Action              |
-|-------|---------------------|
-| Space | Pause / resume      |
-| L     | Toggle linear / log |
-| A     | Auto level          |
-| C     | Clear history       |
-| S     | Save PNG            |
+| Input | Live view | Analysis view |
+|-------|-----------|---------------|
+| Wheel | zoom frequency | scroll time (on spectrum: zoom frequency) |
+| Ctrl+wheel / pinch | — | zoom time around cursor |
+| Shift+wheel | — | pan frequency |
+| Alt+wheel | — | zoom frequency |
+| Drag | pan frequency | pan frequency and time |
+| Click | — | set play position |
+| Double-click / F | reset frequency | fit whole recording |
+| Space | pause / resume | play / pause |
+| Enter | open capture in analysis view | — |
+| ↑ ↓ PgUp PgDn Home End | — | scroll time |
+| + / − | — | zoom time |
+| Esc | — | back to live |
+| L / A / S | lin↔log / auto level / save PNG | same |
+| C | clear history and capture | — |
+
+## How the analysis view works
+
+Files are decoded in full (`decodeAudioData`) and analysed with the page's own FFT, using the same
+Blackman window and dBFS scaling as the live `AnalyserNode`, so levels match between views. Each pixel row
+covers a slice of time; when a row spans more audio than one FFT window, several windows are taken across
+it and the per-bin maximum is kept, so short events stay visible when zoomed out. Rows are computed on
+demand (coarse first, then refined) in a pool of Web Workers and cached, so scrolling and frequency zoom
+are fast. If the browser refuses workers, it falls back to the main thread.
+
+Very long files need memory for the decoded audio (roughly 10 MB per minute per channel at 44.1 kHz).
 
 ## Microphone notes
 
