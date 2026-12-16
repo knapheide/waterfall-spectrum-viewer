@@ -105,7 +105,7 @@
   <span id="anaTime" class="mono"></span>
   <button id="bFit" title="Show the whole recording (F / double-click)">Fit</button>
   <button id="bWav" title="Save the audio as WAV">WAV</button>
-  <span id="anaHint" title="Wheel: scroll time&#10;Ctrl+wheel / pinch: zoom time&#10;Shift+wheel: pan frequency&#10;Wheel over spectrum, or Alt+wheel: zoom frequency&#10;Drag: zoom to box (thin box = one axis) · Right-click: zoom back&#10;Right/middle-drag or Shift+drag: pan · Click: set play position · Double-click / F: fit&#10;Overview strip: click or drag to jump&#10;Keys: Space play · ↑↓ PgUp PgDn Home End scroll · + / − zoom time · Esc back to live">Wheel scroll time · Ctrl+wheel / pinch zoom time · Shift+wheel pan Hz · wheel on spectrum or Alt+wheel zoom Hz · drag a box to zoom · right-click zoom back · right-drag to pan · click to set play position</span>
+  <span id="anaHint" title="Wheel: scroll time&#10;Ctrl+wheel / pinch: zoom time&#10;Shift+wheel: pan frequency&#10;Wheel over spectrum, or Alt+wheel: zoom frequency&#10;Drag: pan · Click: set play position&#10;Ctrl+drag (⌘+drag): zoom to box (thin box = one axis) · Right-click / Backspace: zoom back&#10;Pinch (trackpad or two fingers): zoom · Double-click / F: fit&#10;Overview strip: click or drag to jump&#10;Keys: Space play · ↑↓ PgUp PgDn Home End scroll · + / − zoom time · Esc back to live">Drag to pan · Ctrl+drag box zoom · right-click zoom back · pinch or Ctrl+wheel zoom · wheel scroll time · Shift+wheel pan Hz · wheel on spectrum or Alt+wheel zoom Hz · click to set play position</span>
 </div>
 <main id="view">
   <canvas id="spec"></canvas>
@@ -122,7 +122,7 @@
         <button data-act="file">Audio file</button>
         <button data-act="test">Test signal</button>
       </div>
-      <p class="hint">Drag a box to zoom in, right-click to zoom back.<br>Files open whole in a zoomable view. Live input keeps the last 5 minutes — press
+      <p class="hint">Drag to pan, Ctrl+drag a box to zoom in, right-click to zoom back, pinch to zoom.<br>Files open whole in a zoomable view. Live input keeps the last 5 minutes — press
         <b>Analyse</b> to zoom and scroll through it.<br>
         Drop a file anywhere · Space pause/play · L lin/log · A auto level · S save PNG</p>
     </div>
@@ -779,12 +779,13 @@ function setRange(lo, hi) {
   st.fMin = lo; st.fMax = hi >= nyq - 0.5 ? 0 : hi;
   axisChanged(old, oldLog);
 }
-function zoomFreq(px, d) {
-  const f = t2f((px - ML) / cssPW), k = Math.exp(d * 0.0015), [a, b] = fr, nyq = sr() / 2;
+function zoomFreq(px, d) { zoomFreqBy(px, Math.exp(d * 0.0015)); }
+function zoomFreqBy(px, k) {   // k < 1 zooms in, keeping the frequency under px in place
+  const f = t2f((px - ML) / cssPW), [a, b] = fr, nyq = sr() / 2;
   let lo, hi;
   if (frLog) { const la = Math.log(a), lb = Math.log(b), lf = Math.log(f); lo = Math.exp(lf - (lf - la) * k); hi = Math.exp(lf + (lb - lf) * k); }
   else { lo = f - (f - a) * k; hi = f + (b - f) * k; }
-  lo = Math.max(0, lo); hi = Math.min(nyq, hi);
+  lo = Math.max(frLog ? Math.max(sr() / st.fftSize, 1) : 0, lo); hi = Math.min(nyq, hi);
   if (hi - lo < sr() / st.fftSize * 8) return;
   setRange(lo, hi);
 }
@@ -1243,14 +1244,59 @@ document.addEventListener('keydown', e => {
   }
 });
 
-/* pointer: hover readout, wheel zoom/scroll, drag pan, click to seek, overview navigation */
+/* pointer: hover readout, drag pan, Ctrl+drag box zoom, click to seek, wheel/pinch zoom, overview navigation */
 const local = e => { const r = view.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 const inPlot = p => p.x >= ML && p.x <= W - MR;
 const inOv = p => mode === 'ana' && A.buf && p.x >= ovX() - 4 && p.x <= ovX() + OVW + 4 && p.y >= SH;
 const ovNav = y => { const t = (y - SH) / (H - SH) * A.dur; A.k0 = Math.round(t / A.spr - ph / 2); clampView(); };
+const boxMod = e => e.ctrlKey || e.metaKey;
 let drag = null;
+
+/* One-dimensional pinch (trackpad Ctrl+wheel, Safari gestures): time over the analysis
+   spectrogram, frequency over the spectrum panel and in the live view. k < 1 zooms in. */
+function pinchAt(p, k) {
+  if (!inPlot(p) || !isFinite(k) || k <= 0) return;
+  if (mode === 'ana' && A.buf && p.y >= SH) zoomTime(p.y, k); else zoomFreqBy(p.x, k);
+}
+/* Two-finger touch pinch: each axis scales with the fingers' spread along it, and the point
+   between the fingers stays under them, so moving both fingers also pans. */
+const touches = new Map();
+let pinch = null;
+function startPinch() {
+  const [a, b] = [...touches.values()];
+  pinch = { a0: { ...a }, b0: { ...b }, fr: fr.slice(), log: frLog, spr: A.spr, k0: A.k0,
+            time: mode === 'ana' && !!A.buf && (a.y + b.y) / 2 >= SH };
+  drag = null;
+}
+function applyPinch() {
+  const P = pinch, [a, b] = [...touches.values()];
+  const cx0 = (P.a0.x + P.b0.x) / 2, cy0 = (P.a0.y + P.b0.y) / 2, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+  const sx0 = Math.abs(P.a0.x - P.b0.x), sy0 = Math.abs(P.a0.y - P.b0.y);
+  const kx = sx0 > 40 ? sx0 / Math.max(8, Math.abs(a.x - b.x)) : 1, ky = sy0 > 40 ? sy0 / Math.max(8, Math.abs(a.y - b.y)) : 1;
+  const [fa, fb] = P.fr, t0 = (cx0 - ML) / cssPW, t1 = (cx - ML) / cssPW, nyq = sr() / 2;
+  let lo, hi;
+  if (P.log) { const la = Math.log(fa), w = (Math.log(fb) - la) * kx, lf = la + (Math.log(fb) - la) * t0; lo = Math.exp(lf - t1 * w); hi = Math.exp(lf + (1 - t1) * w); }
+  else { const w = (fb - fa) * kx, f = fa + (fb - fa) * t0; lo = f - t1 * w; hi = f + (1 - t1) * w; }
+  const minF = P.log ? Math.max(sr() / st.fftSize, 1) : 0;
+  if (hi - lo > nyq - minF) { lo = minF; hi = nyq; }
+  else if (lo < minF) { hi += minF - lo; lo = minF; } else if (hi > nyq) { lo -= hi - nyq; hi = nyq; }
+  if (hi - lo >= sr() / st.fftSize * 8 && P.log === frLog) setRange(lo, hi);
+  if (P.time) {
+    const tAt = (P.k0 + (cy0 - SH) * dpr) * P.spr;
+    setSpr(P.spr * ky);
+    A.k0 = Math.round(tAt / A.spr - (cy - SH) * dpr); clampView();
+  }
+}
+const dropTouch = e => {
+  if (!touches.delete(e.pointerId)) return false;
+  if (pinch) { if (touches.size < 2) pinch = null; drag = null; return true; }   // no seek/pan after a pinch
+  return false;
+};
+
 view.addEventListener('pointermove', e => {
-  const p = hover = local(e);
+  const p = local(e);
+  if (touches.has(e.pointerId)) { touches.set(e.pointerId, p); if (pinch) { if (touches.size >= 2) applyPinch(); return; } }
+  hover = p;
   view.style.cursor = inOv(p) ? 'pointer' : drag && drag.moved && drag.kind === 'pan' ? 'grabbing' : 'crosshair';
   if (!drag) return;
   if (drag.kind === 'ov') return ovNav(p.y);
@@ -1260,16 +1306,20 @@ view.addEventListener('pointermove', e => {
   if (p.x !== drag.lx) { panFreqFrom(drag.fr, p.x - drag.x); drag.lx = p.x; }
   if (mode === 'ana' && drag.wf) { A.k0 = drag.k0 - Math.round((p.y - drag.y) * dpr); clampView(); }
 });
-view.addEventListener('pointerleave', () => { if (!drag) hover = null; });
-view.addEventListener('pointercancel', () => { drag = null; });
+view.addEventListener('pointerleave', e => { if (!drag && !touches.size) hover = null; });
+view.addEventListener('pointercancel', e => { dropTouch(e); drag = null; });
 view.addEventListener('contextmenu', e => e.preventDefault());
 view.addEventListener('pointerdown', e => {
   if (e.button > 2 || e.target.closest('#splash')) return;
   const p = local(e);
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, p);
+    if (touches.size >= 2) { if (touches.size === 2) startPinch(); view.setPointerCapture(e.pointerId); return; }
+  }
   if (e.button === 0 && inOv(p)) { drag = { kind: 'ov' }; ovNav(p.y); }
   else if (inPlot(p)) {
-    // left-drag: zoom box · right/middle-drag or Shift+left-drag: pan · right-click: zoom back
-    const kind = e.button === 0 && !e.shiftKey ? 'box' : 'pan';
+    // drag: pan · Ctrl/Cmd+drag: zoom box · right-click: zoom back
+    const kind = e.button === 0 && boxMod(e) ? 'box' : 'pan';
     drag = { kind, button: e.button, x: p.x, y: p.y, cx: p.x, cy: p.y, lx: p.x, fr: fr.slice(), k0: A.k0, wf: p.y >= SH, moved: false };
     if (e.button === 1) e.preventDefault();   // no autoscroll
   }
@@ -1277,10 +1327,11 @@ view.addEventListener('pointerdown', e => {
   view.setPointerCapture(e.pointerId);
 });
 view.addEventListener('pointerup', e => {
+  if (dropTouch(e)) return;
   if (drag && drag.kind !== 'ov') {
     if (drag.moved) { if (drag.kind === 'box') applyBox(drag); }
     else if (drag.button === 2) zoomBack();
-    else if (drag.button === 0 && drag.wf && mode === 'ana' && A.buf) seek(timeAtY(drag.y));
+    else if (drag.button === 0 && !boxMod(e) && drag.wf && mode === 'ana' && A.buf) seek(timeAtY(drag.y));
   }
   drag = null; try { view.releasePointerCapture(e.pointerId); } catch (_) {}
 });
@@ -1290,11 +1341,14 @@ view.addEventListener('wheel', e => {
   const p = local(e), unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? WH : 1;
   let dx = e.deltaX * unit, dy = e.deltaY * unit;
   const ana = mode === 'ana' && A.buf;
+  if (e.ctrlKey || e.metaKey) {   // trackpad pinch arrives as Ctrl+wheel; never let it zoom the page
+    e.preventDefault();
+    return pinchAt(p, Math.exp(Math.max(-60, Math.min(60, dy)) * 0.01));
+  }
   if (ana && inOv(p)) { e.preventDefault(); A.k0 += Math.round(dy * dpr * 4); clampView(); return; }
   if (!inPlot(p)) return;
   e.preventDefault();
   if (ana && p.y >= SH && !e.altKey) {
-    if (e.ctrlKey || e.metaKey) return zoomTime(p.y, Math.exp(dy * 0.004));
     if (e.shiftKey && !dx) { dx = dy; dy = 0; }
     if (dx) panFreqFrom(fr.slice(), -dx);
     if (dy) { A.k0 += Math.round(dy * dpr); clampView(); }
@@ -1302,6 +1356,11 @@ view.addEventListener('wheel', e => {
   }
   zoomFreq(p.x, dy || dx);
 }, { passive: false });
+/* Safari reports trackpad pinch as gesture events instead of Ctrl+wheel. */
+let gScale = 1;
+view.addEventListener('gesturestart', e => { e.preventDefault(); gScale = 1; });
+view.addEventListener('gesturechange', e => { e.preventDefault(); pinchAt(local(e), gScale / e.scale); gScale = e.scale; });
+view.addEventListener('gestureend', e => e.preventDefault());
 
 /* drag & drop files */
 let dragDepth = 0;

@@ -13,7 +13,7 @@ Open `waterfall.html` in any modern browser — no build step, no server, works 
   - Playback with a moving play position; click the spectrogram to set where playback starts
   - Spectrum panel shows the slice under the cursor plus the max over the visible time
   - Export the audio as WAV (handy for mic captures)
-- **Box zoom:** drag a rectangle to zoom in, right-click to step back through previous zooms
+- **Navigation:** drag to pan, Ctrl+drag a box to zoom in (right-click steps back), pinch to zoom on trackpads and touchscreens
 - Linear or log frequency axis, FFT size 256–32768, adjustable floor/ceiling with **Auto** level
 - Colormaps: Turbo, Viridis, Inferno, Magma, Classic, Gray
 - Hover readout of frequency, time and level; PNG export; settings persist in `localStorage`
@@ -22,13 +22,15 @@ Open `waterfall.html` in any modern browser — no build step, no server, works 
 
 | Input | Live view | Analysis view |
 |-------|-----------|---------------|
+| Drag | pan frequency | pan frequency and time |
+| Ctrl+drag (⌘+drag on Mac) | zoom to a frequency band | zoom to box (thin box: one axis only) |
+| Right-click / Backspace / **Zoom back** | undo last box zoom | undo last box zoom |
+| Pinch (trackpad) / Ctrl+wheel | zoom frequency | zoom time (on spectrum: zoom frequency) |
+| Two-finger pinch (touchscreen) | zoom frequency | zoom time and frequency independently, and pan |
 | Wheel | zoom frequency | scroll time (on spectrum: zoom frequency) |
-| Ctrl+wheel / pinch | — | zoom time around cursor |
 | Shift+wheel | — | pan frequency |
 | Alt+wheel | — | zoom frequency |
-| Drag | zoom to a frequency band | zoom to box (thin box: one axis only) |
-| Right-click / Backspace / **Zoom back** | undo last zoom | undo last zoom |
-| Right/middle-drag, Shift+drag | pan frequency | pan frequency and time |
+| Right/middle-drag | pan frequency | pan frequency and time |
 | Click | — | set play position |
 | Double-click / F | reset frequency | fit whole recording |
 | Space | pause / resume | play / pause |
