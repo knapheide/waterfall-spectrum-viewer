@@ -13,6 +13,7 @@ Open `waterfall.html` in any modern browser — no build step, no server, works 
   - Playback with a moving play position; click the spectrogram to set where playback starts
   - Spectrum panel shows the slice under the cursor plus the max over the visible time
   - Export the audio as WAV (handy for mic captures)
+- **Box zoom:** drag a rectangle to zoom in, right-click to step back through previous zooms
 - Linear or log frequency axis, FFT size 256–32768, adjustable floor/ceiling with **Auto** level
 - Colormaps: Turbo, Viridis, Inferno, Magma, Classic, Gray
 - Hover readout of frequency, time and level; PNG export; settings persist in `localStorage`
@@ -25,7 +26,9 @@ Open `waterfall.html` in any modern browser — no build step, no server, works 
 | Ctrl+wheel / pinch | — | zoom time around cursor |
 | Shift+wheel | — | pan frequency |
 | Alt+wheel | — | zoom frequency |
-| Drag | pan frequency | pan frequency and time |
+| Drag | zoom to a frequency band | zoom to box (thin box: one axis only) |
+| Right-click / Backspace / **Zoom back** | undo last zoom | undo last zoom |
+| Right/middle-drag, Shift+drag | pan frequency | pan frequency and time |
 | Click | — | set play position |
 | Double-click / F | reset frequency | fit whole recording |
 | Space | pause / resume | play / pause |

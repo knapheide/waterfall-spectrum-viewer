@@ -93,6 +93,7 @@
   <div class="grp">
     <button id="bPause" class="live-only" title="Pause (Space)">Pause</button>
     <button id="bClear" class="live-only" title="Clear history and capture (C)">Clear</button>
+    <button id="bZoomBack" title="Undo the last box zoom (Backspace / right-click)" disabled>Zoom back</button>
     <button id="bPng" title="Save image (S)">PNG</button>
   </div>
   <span id="info"></span>
@@ -104,7 +105,7 @@
   <span id="anaTime" class="mono"></span>
   <button id="bFit" title="Show the whole recording (F / double-click)">Fit</button>
   <button id="bWav" title="Save the audio as WAV">WAV</button>
-  <span id="anaHint" title="Wheel: scroll time&#10;Ctrl+wheel / pinch: zoom time&#10;Shift+wheel: pan frequency&#10;Wheel over spectrum, or Alt+wheel: zoom frequency&#10;Drag: pan · Click: set play position · Double-click / F: fit&#10;Overview strip: click or drag to jump&#10;Keys: Space play · ↑↓ PgUp PgDn Home End scroll · + / − zoom time · Esc back to live">Wheel scroll time · Ctrl+wheel / pinch zoom time · Shift+wheel pan Hz · wheel on spectrum or Alt+wheel zoom Hz · drag to pan · click to set play position</span>
+  <span id="anaHint" title="Wheel: scroll time&#10;Ctrl+wheel / pinch: zoom time&#10;Shift+wheel: pan frequency&#10;Wheel over spectrum, or Alt+wheel: zoom frequency&#10;Drag: zoom to box (thin box = one axis) · Right-click: zoom back&#10;Right/middle-drag or Shift+drag: pan · Click: set play position · Double-click / F: fit&#10;Overview strip: click or drag to jump&#10;Keys: Space play · ↑↓ PgUp PgDn Home End scroll · + / − zoom time · Esc back to live">Wheel scroll time · Ctrl+wheel / pinch zoom time · Shift+wheel pan Hz · wheel on spectrum or Alt+wheel zoom Hz · drag a box to zoom · right-click zoom back · right-drag to pan · click to set play position</span>
 </div>
 <main id="view">
   <canvas id="spec"></canvas>
@@ -121,7 +122,7 @@
         <button data-act="file">Audio file</button>
         <button data-act="test">Test signal</button>
       </div>
-      <p class="hint">Files open whole in a zoomable view. Live input keeps the last 5 minutes — press
+      <p class="hint">Drag a box to zoom in, right-click to zoom back.<br>Files open whole in a zoomable view. Live input keeps the last 5 minutes — press
         <b>Analyse</b> to zoom and scroll through it.<br>
         Drop a file anywhere · Space pause/play · L lin/log · A auto level · S save PNG</p>
     </div>
@@ -600,7 +601,7 @@ function renderOverview() {
 }
 
 function enterAnalysis(buf, name, kind) {
-  stopPlay(); stopSource();
+  stopPlay(); stopSource(); clearZoomHist();
   Object.assign(A, { buf, nch: buf.numberOfChannels, len: buf.length, sr: buf.sampleRate, dur: buf.duration,
                      name, kind, pos: 0, k0: 0, cache: new Map(), cacheKey: '', pending: new Set(), imgK0: 0, imgSpr: 0 });
   A.chans = Array.from({ length: A.nch }, (_, i) => buf.getChannelData(i));
@@ -613,7 +614,7 @@ function enterAnalysis(buf, name, kind) {
   updateAnaBar(); updateSourceButtons(); updateInfo();
 }
 function exitAnalysis(resume = true) {
-  stopPlay();
+  stopPlay(); clearZoomHist();
   mode = 'live'; MR = MR_LIVE;
   A.buf = A.chans = A.ov = null; A.cache = new Map(); A.pending = new Set();
   document.body.classList.remove('mode-ana');
@@ -969,6 +970,7 @@ function drawOverlay(withCursor) {
   if (mode === 'ana' && A.buf) drawTimeAxisAna(g); else drawTimeAxisLive(g);
 
   readout.style.display = 'none';
+  if (withCursor && drag && drag.kind === 'box' && drag.moved) return drawBox(g, drag);
   if (!withCursor || !hover) return;
   const { x, y } = hover;
   if (x < ML || x > W - MR) return;
@@ -1118,6 +1120,66 @@ function savePng() {
   g.drawImage(specC, 0, 0); g.drawImage(wfC, Math.round(ML * dpr), Math.round(SH * dpr)); g.drawImage(ovC, 0, 0);
   c.toBlob(b => download(b, `waterfall-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`));
 }
+/* Box zoom with a history so each zoom can be undone. */
+const zoomHist = [];
+function pushZoom() {
+  zoomHist.push({ fr: fr.slice(), log: frLog, ana: mode === 'ana' && !!A.buf, spr: A.spr, k0: A.k0 });
+  if (zoomHist.length > 50) zoomHist.shift();
+  $('#bZoomBack').disabled = false;
+}
+function clearZoomHist() { zoomHist.length = 0; $('#bZoomBack').disabled = true; }
+function zoomBack() {
+  const z = zoomHist.pop();
+  $('#bZoomBack').disabled = !zoomHist.length;
+  if (!z) return;
+  if (z.log === st.log) setRange(z.fr[0], z.fr[1]);
+  if (z.ana && mode === 'ana' && A.buf) { setSpr(z.spr); A.k0 = z.k0; clampView(); }
+}
+/* The box being dragged, clamped to the plot. Over the waterfall in the analysis view it selects
+   time and frequency; elsewhere (live view, spectrum panel) it is a frequency band. */
+function boxOf(d) {
+  const x0 = Math.max(ML, Math.min(d.x, d.cx)), x1 = Math.min(W - MR, Math.max(d.x, d.cx));
+  const timeBox = mode === 'ana' && A.buf && d.wf;
+  const y0 = timeBox ? Math.max(SH, Math.min(d.y, d.cy)) : SPEC_TOP, y1 = timeBox ? Math.min(H, Math.max(d.y, d.cy)) : H;
+  return { x0, x1, y0, y1, timeBox, useX: x1 - x0 >= 6, useY: timeBox && y1 - y0 >= 6 };
+}
+function applyBox(d) {
+  const b = boxOf(d);
+  if (!b.useX && !b.useY) return;
+  pushZoom();
+  if (b.useX) {
+    let lo = t2f((b.x0 - ML) / cssPW), hi = t2f((b.x1 - ML) / cssPW);
+    const minW = sr() / st.fftSize * 8;
+    if (hi - lo < minW) { const c = (lo + hi) / 2; lo = Math.max(0, c - minW / 2); hi = Math.min(sr() / 2, lo + minW); }
+    setRange(lo, hi);
+  }
+  if (b.useY) {
+    const t0 = (A.k0 + (b.y0 - SH) * dpr) * A.spr, t1 = Math.min(A.dur, (A.k0 + (b.y1 - SH) * dpr) * A.spr);
+    setSpr((t1 - t0) / ph);
+    A.k0 = Math.round(t0 / A.spr); clampView();
+  }
+}
+function drawBox(g, d) {
+  const b = boxOf(d), w = b.x1 - b.x0, h = b.y1 - b.y0;
+  // dim everything outside the box, then outline it
+  const top = b.timeBox ? SH : SPEC_TOP, L = ML, R = W - MR;
+  g.fillStyle = 'rgba(5,7,12,.5)';
+  g.fillRect(L, top, R - L, b.y0 - top); g.fillRect(L, b.y1, R - L, H - b.y1);
+  g.fillRect(L, b.y0, b.x0 - L, h); g.fillRect(b.x1, b.y0, R - b.x1, h);
+  g.lineWidth = 1.5; g.setLineDash([]); g.strokeStyle = '#fff';
+  g.strokeRect(Math.round(b.x0) + 0.5, Math.round(b.y0) + 0.5, Math.max(1, Math.round(w) - 1), Math.max(1, Math.round(h) - 1));
+  g.lineWidth = 1;
+  let label = b.useX ? `${fmtHz(t2f((b.x0 - ML) / cssPW))} – ${fmtHz(t2f((b.x1 - ML) / cssPW))}` : '';
+  if (b.useY) {
+    const ta = (A.k0 + (b.y0 - SH) * dpr) * A.spr, tb = (A.k0 + (b.y1 - SH) * dpr) * A.spr;
+    label += (label ? '  ·  ' : '') + `${fmtTime(ta, 3)} – ${fmtTime(tb, 3)}`;
+  }
+  if (!label) return;
+  g.font = '12px system-ui, sans-serif'; g.textBaseline = 'bottom';
+  const tw = g.measureText(label).width, lx = Math.max(ML + 2, Math.min(W - MR - tw - 10, b.x0)), ly = Math.max(SPEC_TOP + 20, b.y0 - 4);
+  g.fillStyle = 'rgba(12,16,24,.9)'; g.fillRect(lx, ly - 18, tw + 10, 18);
+  g.textAlign = 'left'; g.fillStyle = '#d6e6ff'; g.fillText(label, lx + 5, ly - 3);
+}
 function resetView() { setRange(0, sr() / 2); if (mode === 'ana') fitTime(); }
 
 $('#bMic').onclick = () => startMic($('#dev').value || undefined);
@@ -1147,6 +1209,7 @@ $('#mon').onchange = e => { st.monitor = e.target.checked; applyMonitor(); save(
 $('#bPause').onclick = togglePause;
 $('#bClear').onclick = clearHistory;
 $('#bPng').onclick = savePng;
+$('#bZoomBack').onclick = zoomBack;
 $('#bLive').onclick = () => exitAnalysis(true);
 $('#bPlay').onclick = togglePlay;
 $('#bFit').onclick = resetView;
@@ -1158,6 +1221,8 @@ document.addEventListener('keydown', e => {
   if (k === 'l') { $('#scale').value = st.log ? 'lin' : 'log'; $('#scale').onchange({ target: $('#scale') }); }
   else if (k === 'a') autoLevel();
   else if (k === 's') savePng();
+  else if (k === 'backspace') { e.preventDefault(); zoomBack(); }
+  else if (k === 'escape' && drag) { drag = null; }
   else if (!ana) {
     if (k === ' ') { e.preventDefault(); togglePause(); }
     else if (k === 'c') clearHistory();
@@ -1186,25 +1251,37 @@ const ovNav = y => { const t = (y - SH) / (H - SH) * A.dur; A.k0 = Math.round(t 
 let drag = null;
 view.addEventListener('pointermove', e => {
   const p = hover = local(e);
-  view.style.cursor = inOv(p) ? 'pointer' : drag && drag.moved ? 'grabbing' : 'crosshair';
+  view.style.cursor = inOv(p) ? 'pointer' : drag && drag.moved && drag.kind === 'pan' ? 'grabbing' : 'crosshair';
   if (!drag) return;
   if (drag.kind === 'ov') return ovNav(p.y);
   if (!drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) > 3) drag.moved = true;
   if (!drag.moved) return;
+  if (drag.kind === 'box') { drag.cx = p.x; drag.cy = p.y; return; }
   if (p.x !== drag.lx) { panFreqFrom(drag.fr, p.x - drag.x); drag.lx = p.x; }
   if (mode === 'ana' && drag.wf) { A.k0 = drag.k0 - Math.round((p.y - drag.y) * dpr); clampView(); }
 });
 view.addEventListener('pointerleave', () => { if (!drag) hover = null; });
+view.addEventListener('pointercancel', () => { drag = null; });
+view.addEventListener('contextmenu', e => e.preventDefault());
 view.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || e.target.closest('#splash')) return;
+  if (e.button > 2 || e.target.closest('#splash')) return;
   const p = local(e);
-  if (inOv(p)) { drag = { kind: 'ov' }; ovNav(p.y); }
-  else if (inPlot(p)) drag = { kind: 'plot', x: p.x, y: p.y, lx: p.x, fr: fr.slice(), k0: A.k0, wf: p.y >= SH, moved: false };
+  if (e.button === 0 && inOv(p)) { drag = { kind: 'ov' }; ovNav(p.y); }
+  else if (inPlot(p)) {
+    // left-drag: zoom box · right/middle-drag or Shift+left-drag: pan · right-click: zoom back
+    const kind = e.button === 0 && !e.shiftKey ? 'box' : 'pan';
+    drag = { kind, button: e.button, x: p.x, y: p.y, cx: p.x, cy: p.y, lx: p.x, fr: fr.slice(), k0: A.k0, wf: p.y >= SH, moved: false };
+    if (e.button === 1) e.preventDefault();   // no autoscroll
+  }
   else return;
   view.setPointerCapture(e.pointerId);
 });
 view.addEventListener('pointerup', e => {
-  if (drag && drag.kind === 'plot' && !drag.moved && drag.wf && mode === 'ana' && A.buf) seek(timeAtY(drag.y));
+  if (drag && drag.kind !== 'ov') {
+    if (drag.moved) { if (drag.kind === 'box') applyBox(drag); }
+    else if (drag.button === 2) zoomBack();
+    else if (drag.button === 0 && drag.wf && mode === 'ana' && A.buf) seek(timeAtY(drag.y));
+  }
   drag = null; try { view.releasePointerCapture(e.pointerId); } catch (_) {}
 });
 view.addEventListener('dblclick', e => { if (!e.target.closest('#splash') && !inOv(local(e))) resetView(); });
