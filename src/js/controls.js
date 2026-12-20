@@ -22,6 +22,7 @@ $('#cmap').onchange = e => { st.cmap = e.target.value; buildLut(); makeGrad(); n
 $('#speed').onchange = e => { st.speed = +e.target.value; save(); };
 $('#peak').onchange = e => { st.peak = e.target.checked; if (mode === 'live') peak.fill(FLOOR); save(); };
 $('#energy').onchange = e => { st.energy = e.target.checked; save(); layout(); A.full = true; };
+$('#enScale').onchange = e => { st.enLin = e.target.value === 'lin'; save(); };
 $('#playBand').onchange = e => { st.playBand = e.target.checked; updateBandFilter(); save(); };
 $('#mon').onchange = e => { st.monitor = e.target.checked; applyMonitor(); save(); };
 $('#bPause').onclick = togglePause;

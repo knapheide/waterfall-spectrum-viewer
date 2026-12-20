@@ -46,4 +46,27 @@ test.describe('band level', () => {
     await expect(page.locator('#readout')).toContainText('band');
     await expect(page.locator('#readout')).toContainText('dB');
   });
+
+  test('linear scale: panel and readout show linear power, setting persists', async ({ page }) => {
+    await page.selectOption('#enScale', 'lin');
+    expect(await page.evaluate(() => st.enLin)).toBe(true);
+    await page.waitForTimeout(100);
+    // axis runs from 0 to just above the loudest visible row, in linear power (full-scale sine = 1)
+    const r = await page.evaluate(() => {
+      let mx = -Infinity;
+      for (const v of A.enView) if (v > -250 && v > mx) mx = v;
+      return { range: enLinRange, maxPow: Math.pow(10, mx / 10) };
+    });
+    expect(r.range[0]).toBe(0);
+    expect(r.range[1]).toBeGreaterThan(r.maxPow);
+    expect(r.range[1]).toBeLessThan(r.maxPow * 2);
+    const p = await page.evaluate(() => { const r = view.getBoundingClientRect(); return { x: r.left + TL + EW / 2, y: r.top + SH + (H - SH) / 2 }; });
+    await page.mouse.move(p.x, p.y);
+    const text = await page.locator('#readout b').first().textContent();
+    const m = text.match(/band (\S+) \((-?[\d.]+) dB\)/);
+    expect(m).not.toBeNull();
+    expect(+m[1]).toBeCloseTo(Math.pow(10, +m[2] / 10), 2);
+    await page.reload();
+    await expect(page.locator('#enScale')).toHaveValue('lin');
+  });
 });

@@ -6,7 +6,7 @@ let MR = MR_LIVE, ML = TL, mode = 'live';   // ML = left edge of the plots (afte
 
 /* ---------- settings ---------- */
 const DEF = { fftSize: 8192, smoothing: 0.3, minDb: -120, maxDb: -20, fMin: 0, fMax: 0, log: false,
-              cmap: 'turbo', speed: 1, peak: true, monitor: false, energy: true, playBand: false };
+              cmap: 'turbo', speed: 1, peak: true, monitor: false, energy: true, enLin: false, playBand: false };
 const st = Object.assign({}, DEF);
 try { Object.assign(st, JSON.parse(localStorage.getItem('wfsv-settings') || '{}')); } catch (e) {}
 st.paused = false;

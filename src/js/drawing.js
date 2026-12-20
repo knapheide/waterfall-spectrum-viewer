@@ -18,6 +18,10 @@ function freqTicks() {
 const fmtTick = f => f >= 1000 ? +(f / 1000).toFixed(3) + 'k' : String(+f.toFixed(1));
 const fmtHz = f => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 2 : 3) + ' kHz' : f.toFixed(1) + ' Hz';
 const fmtDb = v => v > -250 ? v.toFixed(1) + ' dB' : '—';
+const dbToPow = v => Math.pow(10, v / 10);   // band level dB → linear power (full-scale sine = 1)
+const fmtPow = p => p >= 0.01 && p < 1000 ? String(+p.toPrecision(3)) : p.toExponential(2);
+// band level as shown in readouts: linear power (with dB alongside) when the panel is linear
+const fmtBand = v => !(v > -250) ? '—' : st.enLin ? `${fmtPow(dbToPow(v))} (${fmtDb(v)})` : fmtDb(v);
 function fmtTime(t, dec = 2) {
   const p = Math.pow(10, dec); t = Math.round(Math.max(0, t) * p) / p;
   const m = Math.floor(t / 60), s = (t - m * 60).toFixed(dec);
@@ -141,24 +145,33 @@ function drawTimeAxisAna(g) {
 }
 
 const energyAt = r => mode === 'ana' && A.buf ? A.enView[r] : r < filled ? eRing[(writeRow + r) % ph] : NaN;
-let enRange = [-80, 0];
+let enRange = [-80, 0], enLinRange = [0, 1];
 function drawEnergy(g) {
-  const x0 = TL, w = EW, y0 = SH, h = H - SH;
+  const x0 = TL, w = EW, y0 = SH, h = H - SH, lin = st.enLin;
   g.fillStyle = '#0e131c'; g.fillRect(x0, y0, w, h);
   const n = mode === 'ana' && A.buf ? Math.min(ph, totalRows() - A.k0) : filled;
   let mx = -Infinity, mn = Infinity;
   for (let r = 0; r < n; r++) { const v = energyAt(r); if (v > -250) { if (v > mx) mx = v; if (v < mn) mn = v; } }
-  if (mx > -Infinity) {   // own scale: 10 dB steps around what is visible, at most 90 dB tall
-    const top = Math.ceil((mx + 2) / 10) * 10, bot = Math.min(top - 20, Math.max(Math.floor((mn - 2) / 10) * 10, top - 90));
-    enRange = [bot, top];
+  if (mx > -Infinity) {
+    if (lin) {   // own scale: from 0 to a round value just above the loudest visible row
+      const p = dbToPow(mx) * 1.05 || 1e-30, step = niceStep(p / 3);
+      enLinRange = [0, Math.ceil(p / step) * step];
+    } else {   // own scale: 10 dB steps around what is visible, at most 90 dB tall
+      const top = Math.ceil((mx + 2) / 10) * 10, bot = Math.min(top - 20, Math.max(Math.floor((mn - 2) / 10) * 10, top - 90));
+      enRange = [bot, top];
+    }
   }
-  const [bot, top] = enRange, X = v => x0 + Math.max(0, Math.min(1, (v - bot) / (top - bot))) * w;
+  const [bot, top] = lin ? enLinRange : enRange;
+  const X = lin ? v => x0 + Math.max(0, Math.min(1, dbToPow(v) / top)) * w
+                : v => x0 + Math.max(0, Math.min(1, (v - bot) / (top - bot))) * w;
   const step = niceStep((top - bot) / 3);
+  // linear tick labels are shown as multiples of a power of ten when the values are very small or large
+  const ex = lin ? Math.floor(Math.log10(top) + 1e-9) : 0, sc = lin && (ex < -2 || ex > 2) ? Math.pow(10, ex) : 1;
   g.font = '10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
-  for (let d = Math.ceil(bot / step) * step; d <= top + 1e-9; d += step) {
-    const x = Math.round(X(d)) + 0.5;
+  for (let i = Math.ceil(bot / step - 1e-9); i * step <= top * (1 + 1e-9); i++) {
+    const d = i * step, x = Math.round(lin ? x0 + d / top * w : X(d)) + 0.5;
     g.strokeStyle = '#1c2433'; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, H); g.stroke();
-    if (x > x0 + 8 && x < x0 + w - 8) { g.fillStyle = '#8592a8'; g.fillText(String(d), x, SH - SPEC_AXIS + 5); }
+    if (x > x0 + 8 && x < x0 + w - 8) { g.fillStyle = '#8592a8'; g.fillText(lin ? String(+(d / sc).toPrecision(3)) : String(d), x, SH - SPEC_AXIS + 5); }
   }
   // filled trace, one point per device row; gaps where there is no data yet
   g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip();
@@ -179,8 +192,9 @@ function drawEnergy(g) {
   g.strokeStyle = '#2a3446'; g.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, h - 1);
   // title inside the top of the panel
   g.font = '10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
-  g.fillStyle = 'rgba(14,19,28,.85)'; g.fillRect(x0 + 1, y0 + 1, 58, 14);
-  g.fillStyle = '#8592a8'; g.fillText('band level', x0 + 4, y0 + 3);
+  const title = !lin ? 'band level' : sc === 1 ? 'band power' : `band power ×1e${ex}`;
+  g.fillStyle = 'rgba(14,19,28,.85)'; g.fillRect(x0 + 1, y0 + 1, Math.min(w - 2, g.measureText(title).width + 8), 14);
+  g.fillStyle = '#8592a8'; g.fillText(title, x0 + 4, y0 + 3);
   g.font = '11px system-ui, sans-serif';
 }
 const inEnergy = p => st.energy && p.x >= TL && p.x < TL + EW && p.y >= SH;
@@ -207,7 +221,7 @@ function drawOverlay(withCursor) {
     if (mode === 'ana' && A.buf) { if (A.k0 + r < totalRows()) when = fmtTime((A.k0 + r + 0.5) * A.spr, 3); }
     else if (r < filled) when = '-' + ((timeRing[writeRow] - timeRing[(writeRow + r) % ph]) / 1000).toFixed(2) + ' s';
     if (!when) return;
-    readout.innerHTML = `<b>band ${fmtDb(v)}</b><br>${when} · ${fmtTick(fr[0])}–${fmtTick(fr[1])} Hz`;
+    readout.innerHTML = `<b>band ${fmtBand(v)}</b><br>${when} · ${fmtTick(fr[0])}–${fmtTick(fr[1])} Hz`;
     readout.style.display = 'block';
     readout.style.left = (x + 14) + 'px';
     readout.style.top = Math.max(4, Math.min(H - readout.offsetHeight - 4, y + 14)) + 'px';
@@ -223,18 +237,18 @@ function drawOverlay(withCursor) {
     if (y >= SH) {
       hline();
       const k = A.k0 + Math.floor((y - SH) * dpr);
-      if (k < totalRows()) { const spec = getRowApprox(k); html += `<br>${fmtTime((k + 0.5) * A.spr, 3)} · <b>${spec ? fmtDb(colVal(spec, col)) : '…'}</b>` + (st.energy && spec ? `<br>band ${fmtDb(energyOf(spec))}` : ''); }
+      if (k < totalRows()) { const spec = getRowApprox(k); html += `<br>${fmtTime((k + 0.5) * A.spr, 3)} · <b>${spec ? fmtDb(colVal(spec, col)) : '…'}</b>` + (st.energy && spec ? `<br>band ${fmtBand(energyOf(spec))}` : ''); }
     } else {
       html += `<br>slice ${fmtDb(row[col])}` + (st.peak ? ` · view max ${fmtDb(peak[col])}` : '');
     }
   } else {
-    html += `<br>live ${fmtDb(row[col])}` + (st.peak ? ` · peak ${fmtDb(peak[col])}` : '') + (st.energy ? `<br>band ${fmtDb(liveEnergy)}` : '');
+    html += `<br>live ${fmtDb(row[col])}` + (st.peak ? ` · peak ${fmtDb(peak[col])}` : '') + (st.energy ? `<br>band ${fmtBand(liveEnergy)}` : '');
     if (y >= SH) {
       hline();
       const r = Math.floor((y - SH) * dpr);
       if (r < filled) {
         const idx = (writeRow + r) % ph, v = dbRing[idx * pw + col];
-        html += `<br>at -${((timeRing[writeRow] - timeRing[idx]) / 1000).toFixed(2)} s: <b>${fmtDb(v)}</b>` + (st.energy ? `<br>band ${fmtDb(eRing[idx])}` : '');
+        html += `<br>at -${((timeRing[writeRow] - timeRing[idx]) / 1000).toFixed(2)} s: <b>${fmtDb(v)}</b>` + (st.energy ? `<br>band ${fmtBand(eRing[idx])}` : '');
       }
     }
   }

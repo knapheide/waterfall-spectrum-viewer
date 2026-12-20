@@ -24,7 +24,8 @@ Each publish adds a commit to the `gh-pages` branch; the **Prune gh-pages** work
   - Export the audio as WAV (handy for mic captures)
 - **Band level panel** (left of the waterfall, toggle with **Energy**): the total level of everything in the
   visible frequency range over time, in dBFS RMS (full-scale sine = 0 dB). Zoom or pan in frequency to pick the
-  band; hover it for exact values. Uses mean power across each row, so it stays correct when zoomed out
+  band; hover it for exact values. Uses mean power across each row, so it stays correct when zoomed out.
+  The selector next to **Energy** switches the panel between dB and linear power (full-scale sine = 1)
 - **Navigation:** drag to pan, Ctrl+drag a box to zoom in (right-click steps back), pinch to zoom on trackpads and touchscreens
 - Linear or log frequency axis, FFT size 256–32768, adjustable floor/ceiling with **Auto** level
 - Colormaps: Turbo, Viridis, Inferno, Magma, Classic, Gray
