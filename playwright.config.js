@@ -1,4 +1,4 @@
-// Browser tests for waterfall.html. Run: npm test (fast suite) · npm run test:perf (timings only).
+// Browser tests for dist/waterfall.html (built from src/ by npm test). Run: npm test (fast suite) · npm run test:perf (timings only).
 const { defineConfig } = require('@playwright/test');
 
 module.exports = defineConfig({

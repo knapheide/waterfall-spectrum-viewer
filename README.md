@@ -1,9 +1,10 @@
 # Waterfall Spectrum Viewer
 
 A real-time FFT spectrum and waterfall (spectrogram) viewer in a single, dependency-free HTML file.
-Open `waterfall.html` in any modern browser — no server, no install, works offline. The file is built from
-the sources in [`src/`](src) (see [Development](#development)), and the built file is committed, so it is
-always ready to open.
+Open it in any modern browser — no server, no install, works offline. The page is built from the sources in
+[`src/`](src); the built file isn't kept in the repository. Use the published copy below (save it to keep a copy
+that works offline), or build it yourself with `npm run build` (Node.js only) and open `dist/waterfall.html`
+(see [Development](#development)).
 
 The latest version from `main` is at <https://knapheide.github.io/waterfall-spectrum-viewer/>.
 Each pull request gets a preview at `https://knapheide.github.io/waterfall-spectrum-viewer/pr-preview/pr-<number>/`, linked in a comment on the PR (both published by `.github/workflows/pages.yml`).
@@ -82,7 +83,7 @@ On Linux, "device not found" usually means the browser can't reach PulseAudio/Pi
 
 ## Development
 
-The page is written as separate files under `src/` and combined into the single `waterfall.html` by a small
+The page is written as separate files under `src/` and combined into the single `dist/waterfall.html` by a small
 build script with no dependencies (Node.js only):
 
 | Path | Contents |
@@ -114,11 +115,11 @@ A line holding only `<!-- @include path -->` in the template is replaced by that
 code (a file may use what earlier files define at load time; functions may refer to anything).
 
 ```bash
-npm run build         # write waterfall.html from src/
-npm run build:check   # fail if waterfall.html is out of date with src/ (CI runs this)
+npm run build   # write dist/waterfall.html from src/
 ```
 
-Edit `src/`, then rebuild and commit both the sources and `waterfall.html`. `npm test` rebuilds first.
+`dist/` is ignored by git: commit only `src/`. `npm test` rebuilds first (run `npm run build` before calling
+`npx playwright test` directly), and the Pages workflow builds the published copy.
 
 ## Tests
 

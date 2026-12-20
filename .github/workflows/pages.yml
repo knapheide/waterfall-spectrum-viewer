@@ -1,6 +1,6 @@
 name: Pages
 
-# Publishes waterfall.html to the gh-pages branch:
+# Builds the page from src/ and publishes it to the gh-pages branch:
 #   main            → https://<owner>.github.io/<repo>/
 #   pull request N  → https://<owner>.github.io/<repo>/pr-preview/pr-N/
 # A PR preview is linked in a comment on the PR and removed when it closes.
@@ -35,7 +35,7 @@ jobs:
         run: |
           node scripts/build.js
           mkdir site
-          cp waterfall.html site/index.html
+          cp dist/waterfall.html site/index.html
       - name: Publish main
         if: github.event_name != 'pull_request'
         uses: JamesIves/github-pages-deploy-action@v4

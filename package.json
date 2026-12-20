@@ -1,10 +1,9 @@
 {
   "name": "waterfall-spectrum-viewer",
   "private": true,
-  "description": "Waterfall spectrum viewer: sources in src/, built into the single-file waterfall.html.",
+  "description": "Waterfall spectrum viewer: sources in src/, built into the single-file dist/waterfall.html.",
   "scripts": {
     "build": "node scripts/build.js",
-    "build:check": "node scripts/build.js --check",
     "pretest": "node scripts/build.js",
     "test": "playwright test",
     "test:perf": "npm run build && playwright test --grep @perf"
