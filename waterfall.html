@@ -89,6 +89,7 @@
     <option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option>
     <option value="2">2×</option><option value="4">4×</option></select></label>
   <label><input type="checkbox" id="peak"> Peak</label>
+  <label title="Panel left of the waterfall: total level in the visible frequency range over time"><input type="checkbox" id="energy"> Energy</label>
   <label class="live-only" title="Play the live source through the speakers"><input type="checkbox" id="mon"> Monitor</label>
   <div class="grp">
     <button id="bPause" class="live-only" title="Pause (Space)">Pause</button>
@@ -132,13 +133,13 @@
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
-const ML = 56, MR_LIVE = 14, OVW = 64, MR_ANA = OVW + 22, SPEC_TOP = 10, SPEC_AXIS = 22, PEAK_DECAY = 15, FLOOR = -300;
+const TL = 56, EW = 96, EGAP = 8, MR_LIVE = 14, OVW = 64, MR_ANA = OVW + 22, SPEC_TOP = 10, SPEC_AXIS = 22, PEAK_DECAY = 15, FLOOR = -300;
 const CAP_SEC = 300;              // live capture length kept for analysis
-let MR = MR_LIVE, mode = 'live';  // 'live' | 'ana'
+let MR = MR_LIVE, ML = TL, mode = 'live';   // ML = left edge of the plots (after the energy panel)  // 'live' | 'ana'
 
 /* ---------- settings ---------- */
 const DEF = { fftSize: 8192, smoothing: 0.3, minDb: -120, maxDb: -20, fMin: 0, fMax: 0, log: false,
-              cmap: 'turbo', speed: 1, peak: true, monitor: false };
+              cmap: 'turbo', speed: 1, peak: true, monitor: false, energy: true };
 const st = Object.assign({}, DEF);
 try { Object.assign(st, JSON.parse(localStorage.getItem('wfsv-settings') || '{}')); } catch (e) {}
 st.paused = false;
@@ -353,7 +354,7 @@ function fftTables(N) {
   for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / N); sin[i] = Math.sin(2 * Math.PI * i / N); }
   const win = new Float64Array(N);   // Blackman, same as the Web Audio AnalyserNode → levels match live view
   for (let n = 0; n < N; n++) { const a = 2 * Math.PI * n / N; win[n] = 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a); }
-  return FFTT[N] = { N, rev, cos, sin, win, re: new Float64Array(N), im: new Float64Array(N), pow: new Float64Array(N / 2) };
+  return FFTT[N] = { N, rev, cos, sin, win, re: new Float64Array(N), im: new Float64Array(N), pow: new Float64Array(N / 2), sum: new Float64Array(N / 2) };
 }
 function fft(T) {
   const { N, rev, cos, sin, re, im } = T;
@@ -404,11 +405,14 @@ function framesFor(k, spr, N, maxK) {
 /* frames: concatenated raw windows (counts[r] of them for row r) → dB spectra, nb per row.
    Two real frames share one complex FFT. Runs on the main thread and inside the workers. */
 function spectraFromFrames(T, frames, counts, N) {
-  const { re, im, win, pow } = T, nb = N >> 1, out = new Float32Array(counts.length * nb), sc = 1 / (4 * N * N);
+  const { re, im, win, pow, sum } = T, nb = N >> 1, out = new Float32Array(counts.length * nb), sc = 1 / (4 * N * N);
+  // Rows spanning several windows also get the mean power per bin (for the band level, where
+  // max-hold would count a moving tone once per window). Same layout as out; null if never needed.
+  const mean = counts.some(K => K > 1) ? new Float32Array(counts.length * nb) : null;
   let f = 0;
   for (let r = 0; r < counts.length; r++) {
     const K = counts[r];
-    pow.fill(0);
+    pow.fill(0); sum.fill(0);
     for (let j = 0; j < K; j += 2) {
       const two = j + 1 < K, o1 = (f + j) * N;
       for (let i = 0; i < N; i++) re[i] = frames[o1 + i] * win[i];
@@ -418,13 +422,19 @@ function spectraFromFrames(T, frames, counts, N) {
         const m = b ? N - b : 0, ar = re[b], ai = im[b], br = re[m], bi = im[m];
         const xr = ar + br, xi = ai - bi, p1 = xr * xr + xi * xi;   // (|X|·2)², the 4 is undone by sc
         if (p1 > pow[b]) pow[b] = p1;
-        if (two) { const yr = ai + bi, yi = br - ar, p2 = yr * yr + yi * yi; if (p2 > pow[b]) pow[b] = p2; }
+        sum[b] += p1;
+        if (two) { const yr = ai + bi, yi = br - ar, p2 = yr * yr + yi * yi; if (p2 > pow[b]) pow[b] = p2; sum[b] += p2; }
       }
     }
     f += K;
     const o = r * nb;
     for (let b = 0; b < nb; b++) { const p = pow[b] * sc; out[o + b] = p > 1e-30 ? 10 * Math.log10(p) : -300; }
+    if (mean) {
+      if (K > 1) for (let b = 0; b < nb; b++) { const p = sum[b] * sc / K; mean[o + b] = p > 1e-30 ? 10 * Math.log10(p) : -300; }
+      else mean.set(out.subarray(o, o + nb), o);
+    }
   }
+  out.mean = mean;   // expando: carried alongside the max-hold spectra
   return out;
 }
 function computeSpan(k, spr, N, maxK) {   // synchronous, main thread
@@ -439,8 +449,8 @@ const WORKER_SRC = `'use strict'; const FFTT = {};
 ${fftTables}
 ${fft}
 ${spectraFromFrames}
-onmessage = e => { const d = e.data, out = spectraFromFrames(fftTables(d.N), d.frames, d.counts, d.N);
-  postMessage({ id: d.id, out }, [out.buffer]); };`;
+onmessage = e => { const d = e.data, out = spectraFromFrames(fftTables(d.N), d.frames, d.counts, d.N), mean = out.mean;
+  postMessage({ id: d.id, out, mean }, mean ? [out.buffer, mean.buffer] : [out.buffer]); };`;
 const pool = { workers: [], busy: [], jobs: new Map(), nextId: 1, ok: false };
 function initPool() {
   try {
@@ -470,11 +480,15 @@ function dispatch(job) {
   pool.busy[wi]++;
   pool.workers[wi].postMessage({ id, N, counts: job.counts, frames }, [frames.buffer]);
 }
-function jobDone(wi, { id, out }) {
+function jobDone(wi, { id, out, mean }) {
   pool.busy[wi] = Math.max(0, pool.busy[wi] - 1);
   const job = pool.jobs.get(id); pool.jobs.delete(id);
   if (!job || job.key !== A.cacheKey || !A.buf) return;
-  job.rows.forEach((k, i) => { A.pending.delete(k); A.cache.set(k, out.subarray(i * job.nb, (i + 1) * job.nb)); });
+  job.rows.forEach((k, i) => {
+    const spec = out.subarray(i * job.nb, (i + 1) * job.nb);
+    if (mean) spec.mean = mean.subarray(i * job.nb, (i + 1) * job.nb);
+    A.pending.delete(k); A.cache.set(k, spec);
+  });
   A.newData = true; A.complete = false;
 }
 
@@ -515,7 +529,7 @@ function getRow(k) {
 function schedule(budget) {
   const N = st.fftSize, key = A.spr + '|' + N;
   if (key !== A.cacheKey) { A.cacheKey = key; A.cache = new Map(); A.pending = new Set(); }
-  const maxRows = Math.max(ph + 64, Math.floor(120e6 / (N / 2 * 4)));
+  const maxRows = Math.max(ph + 64, Math.floor(120e6 / (N / 2 * 4 * (A.spr * A.sr > N / 2 ? 2 : 1))));
   if (A.cache.size > maxRows) {
     const margin = Math.floor((maxRows - ph) / 2), lo = A.k0 - margin, hi = A.k0 + ph + margin;
     for (const k of A.cache.keys()) if (k < lo || k > hi) A.cache.delete(k);
@@ -564,11 +578,13 @@ function renderAna() {
   }
   const u = A.u32, tmp = A.tmp, cm = A.colMax, total = totalRows();
   cm.fill(FLOOR);
+  const en = A.enView; en.fill(NaN);
   for (let r = 0; r < ph; r++) {
     const k = A.k0 + r, base = r * pw;
     if (k >= total) { u.fill(BGPX, base, base + pw); continue; }
     const spec = getRowApprox(k);
     if (!spec) continue;
+    if (st.energy) en[r] = energyOf(spec);
     mapSpec(spec, tmp);
     for (let x = 0; x < pw; x++) { const v = tmp[x]; u[base + x] = lut[level(v)]; if (v > cm[x]) cm[x] = v; }
   }
@@ -682,7 +698,7 @@ function download(blob, name) {
 const view = $('#view'), specC = $('#spec'), wfC = $('#wf'), ovC = $('#overlay'), readout = $('#readout');
 const sg = specC.getContext('2d'), wg = wfC.getContext('2d'), og = ovC.getContext('2d');
 let dpr = 1, W = 0, H = 0, SH = 0, WH = 0, cssPW = 1, pw = 1, ph = 1;
-let ring = document.createElement('canvas'), rg = ring.getContext('2d'), rowImg, rowU32, dbRing, timeRing,
+let ring = document.createElement('canvas'), rg = ring.getContext('2d'), rowImg, rowU32, dbRing, timeRing, eRing, liveEnergy = NaN,
     writeRow = 0, filled = 0, row, peak, MAP = null, fillGrad = null, needRecolor = true;
 let fr = [0, 24000], frLog = false;
 
@@ -734,6 +750,7 @@ function layout() {
   if (r.width < 50 || r.height < 50) return;
   dpr = window.devicePixelRatio || 1;
   W = r.width; H = r.height;
+  ML = TL + (st.energy ? EW + EGAP : 0);
   SH = Math.round(Math.max(120, Math.min(280, H * 0.32)));
   WH = H - SH;
   cssPW = W - ML - MR;
@@ -744,11 +761,11 @@ function layout() {
   Object.assign(wfC.style, { left: ML + 'px', top: SH + 'px', width: pw / dpr + 'px', height: ph / dpr + 'px' });
   ring.width = pw; ring.height = ph;
   rowImg = rg.createImageData(pw, 1); rowU32 = new Uint32Array(rowImg.data.buffer);
-  dbRing = new Float32Array(pw * ph).fill(FLOOR); timeRing = new Float64Array(ph);
+  dbRing = new Float32Array(pw * ph).fill(FLOOR); timeRing = new Float64Array(ph); eRing = new Float32Array(ph).fill(NaN);
   writeRow = 0; filled = 0;
   row = new Float32Array(pw).fill(FLOOR); peak = new Float32Array(pw).fill(FLOOR);
   A.img = wg.createImageData(pw, ph); A.u32 = new Uint32Array(A.img.data.buffer);
-  A.colMax = new Float32Array(pw); A.tmp = new Float32Array(pw); A.imgSpr = 0;
+  A.colMax = new Float32Array(pw); A.tmp = new Float32Array(pw); A.imgSpr = 0; A.enView = new Float32Array(ph).fill(NaN);
   buildMap(); makeGrad(); needRecolor = true;
   if (mode === 'ana' && A.buf) { clampView(); A.ovDirty = true; }
 }
@@ -772,6 +789,7 @@ function axisChanged(oldFr, oldLog) {
       for (let x = 0; x < pw; x++) { const c = colMap[x]; if (c >= 0) dst[base + x] = dbRing[base + c]; }
     }
     dbRing = dst; peak.fill(FLOOR); needRecolor = true;
+    eRing.fill(NaN);   // energy history was for the old band
   }
 }
 function setRange(lo, hi) {
@@ -802,6 +820,32 @@ function panFreqFrom([a, b], dxCss) {   // content follows the pointer
   }
 }
 
+/* ---------- band energy ----------
+   Level of everything in the visible frequency range, from the spectrum of a row: the band's
+   bin powers are summed (Parseval), corrected for the Blackman window's power gain, and given
+   as RMS dBFS where a full-scale sine reads 0 dB. In the analysis view the row spectra are
+   kept as max-hold for the picture, but the band level uses the mean power across the row's windows. */
+const WIN_POW = 0.42 * 0.42 + 0.5 * 0.5 / 2 + 0.08 * 0.08 / 2;   // mean of Blackman²
+function bandBins() {
+  const binHz = sr() / st.fftSize, nb = st.fftSize / 2;
+  let b0 = Math.max(0, Math.ceil(fr[0] / binHz)), b1 = Math.min(nb - 1, Math.floor(fr[1] / binHz));
+  if (b1 < b0) b0 = b1 = Math.min(nb - 1, Math.round((fr[0] + fr[1]) / 2 / binHz));
+  return [b0, b1];
+}
+function bandDb(spec, b0, b1) {
+  let s = 0;
+  for (let b = b0; b <= b1; b++) s += Math.exp(spec[b] * 0.23025850929940458);   // 10^(dB/10)
+  return 10 * Math.log10(4 * s / WIN_POW + 1e-30);   // 2·(one-sided → mean square) · 2 (sine = 0 dB)
+}
+let enKey = '', enW = new WeakMap();
+function energyOf(spec) {   // cached per spectrum for the current band
+  const key = fr[0] + '|' + fr[1] + '|' + st.fftSize;
+  if (key !== enKey) { enKey = key; enW = new WeakMap(); }
+  let e = enW.get(spec);
+  if (e === undefined) { const [b0, b1] = bandBins(); e = bandDb(spec.mean || spec, b0, b1); enW.set(spec, e); }
+  return e;
+}
+
 /* ---------- live per-frame processing ---------- */
 const level = v => { const t = (v - st.minDb) / (st.maxDb - st.minDb) * 255; return t <= 0 ? 0 : t >= 255 ? 255 : t | 0; };
 function pushRow(now) {
@@ -810,6 +854,7 @@ function pushRow(now) {
   for (let x = 0; x < pw; x++) { const v = row[x]; dbRing[base + x] = v; rowU32[x] = lut[level(v)]; }
   rg.putImageData(rowImg, 0, writeRow);
   timeRing[writeRow] = now;
+  eRing[writeRow] = liveEnergy;
   if (filled < ph) filled++;
   rowCount++;
 }
@@ -921,8 +966,8 @@ function drawTimeAxisLive(g) {
       prevK = k;
       const yc = Math.round(SH + y / dpr) + 0.5;
       if (yc > SH + 18 && yc < H - 6) {
-        g.strokeStyle = '#3a465c'; g.beginPath(); g.moveTo(ML - 5, yc); g.lineTo(ML, yc); g.stroke();
-        g.fillStyle = '#8592a8'; g.fillText('-' + fmtSec(k * step), ML - 7, yc);
+        g.strokeStyle = '#3a465c'; g.beginPath(); g.moveTo(TL - 5, yc); g.lineTo(TL, yc); g.stroke();
+        g.fillStyle = '#8592a8'; g.fillText('-' + fmtSec(k * step), TL - 7, yc);
       }
     }
   }
@@ -935,15 +980,15 @@ function drawTimeAxisAna(g) {
   for (let i = Math.ceil(t0 / step - 1e-9); i * step <= t1 + 1e-9; i++) {
     const yc = Math.round(SH + (i * step / A.spr - A.k0) / dpr) + 0.5;
     if (yc < SH + 16 || yc > H - 6) continue;
-    g.strokeStyle = '#3a465c'; g.beginPath(); g.moveTo(ML - 5, yc); g.lineTo(ML, yc); g.stroke();
-    g.fillStyle = '#8592a8'; g.fillText(fmtTime(i * step, dec), ML - 7, yc);
+    g.strokeStyle = '#3a465c'; g.beginPath(); g.moveTo(TL - 5, yc); g.lineTo(TL, yc); g.stroke();
+    g.fillStyle = '#8592a8'; g.fillText(fmtTime(i * step, dec), TL - 7, yc);
   }
   // play position
   const pt = playTime(), yp = SH + (pt / A.spr - A.k0) / dpr;
   if (yp >= SH && yp <= H) {
     g.strokeStyle = A.play ? '#7fc0ff' : 'rgba(127,192,255,.6)'; g.lineWidth = 1.5;
-    g.beginPath(); g.moveTo(ML - 6, yp); g.lineTo(W - MR, yp); g.stroke(); g.lineWidth = 1;
-    g.fillStyle = '#7fc0ff'; g.beginPath(); g.moveTo(ML - 7, yp - 4); g.lineTo(ML - 1, yp); g.lineTo(ML - 7, yp + 4); g.fill();
+    g.beginPath(); g.moveTo(TL - 6, yp); g.lineTo(W - MR, yp); g.stroke(); g.lineWidth = 1;
+    g.fillStyle = '#7fc0ff'; g.beginPath(); g.moveTo(TL - 7, yp - 4); g.lineTo(TL - 1, yp); g.lineTo(TL - 7, yp + 4); g.fill();
   }
   // overview strip with the current viewport
   const ox = ovX(), oy = SH, ow = OVW, oh = H - SH;
@@ -961,6 +1006,51 @@ function drawTimeAxisAna(g) {
   g.strokeStyle = '#2a3446'; g.strokeRect(ox + 0.5, oy + 0.5, ow - 1, oh - 1);
 }
 
+const energyAt = r => mode === 'ana' && A.buf ? A.enView[r] : r < filled ? eRing[(writeRow + r) % ph] : NaN;
+let enRange = [-80, 0];
+function drawEnergy(g) {
+  const x0 = TL, w = EW, y0 = SH, h = H - SH;
+  g.fillStyle = '#0e131c'; g.fillRect(x0, y0, w, h);
+  const n = mode === 'ana' && A.buf ? Math.min(ph, totalRows() - A.k0) : filled;
+  let mx = -Infinity, mn = Infinity;
+  for (let r = 0; r < n; r++) { const v = energyAt(r); if (v > -250) { if (v > mx) mx = v; if (v < mn) mn = v; } }
+  if (mx > -Infinity) {   // own scale: 10 dB steps around what is visible, at most 90 dB tall
+    const top = Math.ceil((mx + 2) / 10) * 10, bot = Math.min(top - 20, Math.max(Math.floor((mn - 2) / 10) * 10, top - 90));
+    enRange = [bot, top];
+  }
+  const [bot, top] = enRange, X = v => x0 + Math.max(0, Math.min(1, (v - bot) / (top - bot))) * w;
+  const step = niceStep((top - bot) / 3);
+  g.font = '10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
+  for (let d = Math.ceil(bot / step) * step; d <= top + 1e-9; d += step) {
+    const x = Math.round(X(d)) + 0.5;
+    g.strokeStyle = '#1c2433'; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, H); g.stroke();
+    if (x > x0 + 8 && x < x0 + w - 8) { g.fillStyle = '#8592a8'; g.fillText(String(d), x, SH - SPEC_AXIS + 5); }
+  }
+  // filled trace, one point per device row; gaps where there is no data yet
+  g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip();
+  const runs = [];
+  let cur = null;
+  for (let r = 0; r < n; r++) {
+    const v = energyAt(r);
+    if (v > -250) { const y = y0 + (r + 0.5) / dpr; if (!cur) runs.push(cur = []); cur.push(X(v), y); } else cur = null;
+  }
+  g.fillStyle = 'rgba(77,163,255,.28)'; g.strokeStyle = '#9cc9ff'; g.lineWidth = 1;
+  for (const pts of runs) {
+    g.beginPath(); g.moveTo(x0, pts[1]);
+    for (let i = 0; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+    g.lineTo(x0, pts[pts.length - 1]); g.closePath(); g.fill();
+    g.beginPath(); for (let i = 0; i < pts.length; i += 2) i ? g.lineTo(pts[i], pts[i + 1]) : g.moveTo(pts[i], pts[i + 1]); g.stroke();
+  }
+  g.restore();
+  g.strokeStyle = '#2a3446'; g.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, h - 1);
+  // title inside the top of the panel
+  g.font = '10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+  g.fillStyle = 'rgba(14,19,28,.85)'; g.fillRect(x0 + 1, y0 + 1, 58, 14);
+  g.fillStyle = '#8592a8'; g.fillText('band level', x0 + 4, y0 + 3);
+  g.font = '11px system-ui, sans-serif';
+}
+const inEnergy = p => st.energy && p.x >= TL && p.x < TL + EW && p.y >= SH;
+
 function drawOverlay(withCursor) {
   const g = og;
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -968,34 +1058,49 @@ function drawOverlay(withCursor) {
   g.strokeStyle = 'rgba(255,255,255,.07)';
   for (const f of freqTicks()) { const x = Math.round(ML + f2t(f) * cssPW) + 0.5; g.beginPath(); g.moveTo(x, SH); g.lineTo(x, H); g.stroke(); }
   g.fillStyle = '#5d6a80'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('time', 6, SH + 2);
+  if (st.energy) drawEnergy(g);
   if (mode === 'ana' && A.buf) drawTimeAxisAna(g); else drawTimeAxisLive(g);
 
   readout.style.display = 'none';
   if (withCursor && drag && drag.kind === 'box' && drag.moved) return drawBox(g, drag);
   if (!withCursor || !hover) return;
   const { x, y } = hover;
+  if (inEnergy(hover)) {   // hovering the energy panel: time + band level
+    const r = Math.floor((y - SH) * dpr), v = energyAt(r);
+    g.strokeStyle = 'rgba(255,255,255,.55)'; g.setLineDash([4, 3]);
+    g.beginPath(); g.moveTo(TL, Math.round(y) + 0.5); g.lineTo(W - MR, Math.round(y) + 0.5); g.stroke(); g.setLineDash([]);
+    let when = '';
+    if (mode === 'ana' && A.buf) { if (A.k0 + r < totalRows()) when = fmtTime((A.k0 + r + 0.5) * A.spr, 3); }
+    else if (r < filled) when = '-' + ((timeRing[writeRow] - timeRing[(writeRow + r) % ph]) / 1000).toFixed(2) + ' s';
+    if (!when) return;
+    readout.innerHTML = `<b>band ${fmtDb(v)}</b><br>${when} · ${fmtTick(fr[0])}–${fmtTick(fr[1])} Hz`;
+    readout.style.display = 'block';
+    readout.style.left = (x + 14) + 'px';
+    readout.style.top = Math.max(4, Math.min(H - readout.offsetHeight - 4, y + 14)) + 'px';
+    return;
+  }
   if (x < ML || x > W - MR) return;
   const t = (x - ML) / cssPW, f = t2f(t), col = Math.min(pw - 1, Math.max(0, Math.floor(t * pw)));
   g.strokeStyle = 'rgba(255,255,255,.55)'; g.setLineDash([4, 3]);
   g.beginPath(); g.moveTo(Math.round(x) + 0.5, SPEC_TOP); g.lineTo(Math.round(x) + 0.5, H); g.stroke();
   let html = `<b>${fmtHz(f)}</b>`;
-  const hline = () => { g.beginPath(); g.moveTo(ML, Math.round(y) + 0.5); g.lineTo(W - MR, Math.round(y) + 0.5); g.stroke(); };
+  const hline = () => { g.beginPath(); g.moveTo(y >= SH && st.energy ? TL : ML, Math.round(y) + 0.5); g.lineTo(W - MR, Math.round(y) + 0.5); g.stroke(); };
   if (mode === 'ana' && A.buf) {
     if (y >= SH) {
       hline();
       const k = A.k0 + Math.floor((y - SH) * dpr);
-      if (k < totalRows()) { const spec = getRowApprox(k); html += `<br>${fmtTime((k + 0.5) * A.spr, 3)} · <b>${spec ? fmtDb(colVal(spec, col)) : '…'}</b>`; }
+      if (k < totalRows()) { const spec = getRowApprox(k); html += `<br>${fmtTime((k + 0.5) * A.spr, 3)} · <b>${spec ? fmtDb(colVal(spec, col)) : '…'}</b>` + (st.energy && spec ? `<br>band ${fmtDb(energyOf(spec))}` : ''); }
     } else {
       html += `<br>slice ${fmtDb(row[col])}` + (st.peak ? ` · view max ${fmtDb(peak[col])}` : '');
     }
   } else {
-    html += `<br>live ${fmtDb(row[col])}` + (st.peak ? ` · peak ${fmtDb(peak[col])}` : '');
+    html += `<br>live ${fmtDb(row[col])}` + (st.peak ? ` · peak ${fmtDb(peak[col])}` : '') + (st.energy ? `<br>band ${fmtDb(liveEnergy)}` : '');
     if (y >= SH) {
       hline();
       const r = Math.floor((y - SH) * dpr);
       if (r < filled) {
         const idx = (writeRow + r) % ph, v = dbRing[idx * pw + col];
-        html += `<br>at -${((timeRing[writeRow] - timeRing[idx]) / 1000).toFixed(2)} s: <b>${fmtDb(v)}</b>`;
+        html += `<br>at -${((timeRing[writeRow] - timeRing[idx]) / 1000).toFixed(2)} s: <b>${fmtDb(v)}</b>` + (st.energy ? `<br>band ${fmtDb(eRing[idx])}` : '');
       }
     }
   }
@@ -1017,6 +1122,7 @@ function liveFrame(now, dt) {
     analyser.getFloatFrequencyData(fData);
     for (let i = 0; i < fData.length; i++) if (!(fData[i] > FLOOR)) fData[i] = FLOOR;
     mapSpec(fData, row);
+    { const [b0, b1] = bandBins(); liveEnergy = bandDb(fData, b0, b1); }
     const decay = PEAK_DECAY * dt;
     for (let x = 0; x < pw; x++) { const p = peak[x] - decay; peak[x] = row[x] > p ? row[x] : p; }
     acc += st.speed;
@@ -1078,7 +1184,7 @@ function syncControls() {
   $('#minDb').value = st.minDb; $('#maxDb').value = st.maxDb;
   $('#minDbO').textContent = st.minDb + ' dB'; $('#maxDbO').textContent = st.maxDb + ' dB';
   $('#scale').value = st.log ? 'log' : 'lin'; $('#cmap').value = st.cmap; $('#speed').value = st.speed;
-  $('#peak').checked = st.peak; $('#mon').checked = st.monitor;
+  $('#peak').checked = st.peak; $('#mon').checked = st.monitor; $('#energy').checked = st.energy;
   $('#bPause').classList.toggle('on', st.paused); $('#bPause').textContent = st.paused ? 'Resume' : 'Pause';
 }
 for (let n = 256; n <= 32768; n *= 2) { const o = document.createElement('option'); o.value = n; o.textContent = n; $('#fft').appendChild(o); }
@@ -1112,7 +1218,7 @@ function autoLevel() {
   const lo = v[Math.floor(v.length * 0.1)], hi = v[Math.floor(v.length * 0.9995)];
   setDb(Math.floor((lo - 10) / 5) * 5, Math.ceil((hi + 5) / 5) * 5);
 }
-function clearHistory() { dbRing.fill(FLOOR); timeRing.fill(0); filled = 0; peak.fill(FLOOR); needRecolor = true; resetCapture(); updateInfo(); }
+function clearHistory() { dbRing.fill(FLOOR); eRing.fill(NaN); timeRing.fill(0); filled = 0; peak.fill(FLOOR); needRecolor = true; resetCapture(); updateInfo(); }
 function savePng() {
   drawOverlay(false);
   const c = document.createElement('canvas'); c.width = ovC.width; c.height = ovC.height;
@@ -1206,6 +1312,7 @@ $('#fMin').onchange = $('#fMax').onchange = () => {
 $('#cmap').onchange = e => { st.cmap = e.target.value; buildLut(); makeGrad(); needRecolor = true; A.ovDirty = true; save(); };
 $('#speed').onchange = e => { st.speed = +e.target.value; save(); };
 $('#peak').onchange = e => { st.peak = e.target.checked; if (mode === 'live') peak.fill(FLOOR); save(); };
+$('#energy').onchange = e => { st.energy = e.target.checked; save(); layout(); };
 $('#mon').onchange = e => { st.monitor = e.target.checked; applyMonitor(); save(); };
 $('#bPause').onclick = togglePause;
 $('#bClear').onclick = clearHistory;
@@ -1341,6 +1448,7 @@ view.addEventListener('wheel', e => {
   const p = local(e), unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? WH : 1;
   let dx = e.deltaX * unit, dy = e.deltaY * unit;
   const ana = mode === 'ana' && A.buf;
+  if (ana && inEnergy(p)) { p.x = ML + 1; dx = 0; }   // scroll/zoom time from the energy panel too
   if (e.ctrlKey || e.metaKey) {   // trackpad pinch arrives as Ctrl+wheel; never let it zoom the page
     e.preventDefault();
     return pinchAt(p, Math.exp(Math.max(-60, Math.min(60, dy)) * 0.01));

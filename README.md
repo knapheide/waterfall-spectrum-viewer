@@ -13,6 +13,9 @@ Open `waterfall.html` in any modern browser — no build step, no server, works 
   - Playback with a moving play position; click the spectrogram to set where playback starts
   - Spectrum panel shows the slice under the cursor plus the max over the visible time
   - Export the audio as WAV (handy for mic captures)
+- **Band level panel** (left of the waterfall, toggle with **Energy**): the total level of everything in the
+  visible frequency range over time, in dBFS RMS (full-scale sine = 0 dB). Zoom or pan in frequency to pick the
+  band; hover it for exact values. Uses mean power across each row, so it stays correct when zoomed out
 - **Navigation:** drag to pan, Ctrl+drag a box to zoom in (right-click steps back), pinch to zoom on trackpads and touchscreens
 - Linear or log frequency axis, FFT size 256–32768, adjustable floor/ceiling with **Auto** level
 - Colormaps: Turbo, Viridis, Inferno, Magma, Classic, Gray
