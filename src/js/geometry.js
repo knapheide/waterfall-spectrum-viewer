@@ -78,6 +78,7 @@ function layout() {
 function axisChanged(oldFr, oldLog) {
   buildMap();
   save();
+  updateBandFilter();
   if (mode === 'ana') { A.dirty = true; A.full = true; if (oldLog !== frLog) A.ovDirty = true; return; }
   if (!dbRing) return;
   // Live: resample the stored history into the new frequency axis so it isn't lost.

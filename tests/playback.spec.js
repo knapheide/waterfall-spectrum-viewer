@@ -63,3 +63,42 @@ test.describe('playback', () => {
     expect(await page.evaluate(() => !!A.play)).toBe(true);
   });
 });
+
+test.describe('visible band playback', () => {
+  let errors;
+  test.beforeEach(async ({ page }) => { errors = trackErrors(page); await openViewer(page); await loadWav(page); });
+  test.afterEach(() => expect(errors).toEqual([]));
+
+  // Overall response (linear magnitude) of the playback path at the given frequencies, read from the
+  // filters that are currently wired in after the play node.
+  const response = (page, hzs) => page.evaluate(hzs => new Promise(res => setTimeout(() => {
+    const f = new Float32Array(hzs), mag = new Float32Array(hzs.length).fill(1), m = new Float32Array(hzs.length), p = new Float32Array(hzs.length);
+    const active = [...(band.wiring[0] === 't' ? band.hp : []), ...(/true$/.test(band.wiring) ? band.lp : [])];
+    for (const n of active) { n.getFrequencyResponse(f, m, p); for (let i = 0; i < m.length; i++) mag[i] *= m[i]; }
+    res(Array.from(mag));
+  }, 150)), hzs);   // let the frequency ramps settle
+
+  test('filters playback to the visible range and follows zoom', async ({ page }) => {
+    await page.click('#bPlay');
+    await page.evaluate(() => setRange(800, 1250));
+    expect(await response(page, [200, 1000, 5000])).toEqual([1, 1, 1]);   // off: no filtering
+
+    await page.check('#playBand');
+    let [below, mid, above, edgeLo, edgeHi] = await response(page, [400, 1000, 2500, 800, 1250]);
+    expect(mid).toBeGreaterThan(0.97);
+    expect(below).toBeLessThan(0.01); expect(above).toBeLessThan(0.01);    // an octave out: < -40 dB
+    expect(edgeLo).toBeCloseTo(Math.SQRT1_2, 1); expect(edgeHi).toBeCloseTo(Math.SQRT1_2, 1);   // -3 dB at the edges
+
+    await page.evaluate(() => setRange(4000, 6000));                       // pan while playing
+    [below, mid] = await response(page, [1000, 5000]);
+    expect(below).toBeLessThan(0.001); expect(mid).toBeGreaterThan(0.97);
+
+    await page.evaluate(() => setRange(0, sr() / 2));                      // full range: nothing wired in
+    expect(await page.evaluate(() => band.wiring)).toBe('falsefalse');
+
+    await page.evaluate(() => document.activeElement.blur());   // keys are ignored while a control has focus
+    await page.keyboard.press('b');
+    expect(await page.evaluate(() => st.playBand)).toBe(false);
+    await expect(page.locator('#playBand')).not.toBeChecked();
+  });
+});

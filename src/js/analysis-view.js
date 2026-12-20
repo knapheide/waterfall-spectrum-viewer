@@ -213,10 +213,36 @@ function playFrom(t) {
   stopPlay();
   if (t >= A.dur - 0.02) t = 0;
   if (actx.state !== 'running') actx.resume();
-  const n = actx.createBufferSource(); n.buffer = A.buf; n.connect(actx.destination); n.start(0, t);
+  const n = actx.createBufferSource(); n.buffer = A.buf; n.connect(bandInput()); n.start(0, t);
   A.play = { n, t0: t, c0: actx.currentTime }; A.userT = 0;
   n.onended = () => { if (A.play && A.play.n === n) { A.pos = playTime(); A.play = null; updateAnaBar(); } };
   updateAnaBar();
+}
+/* "Visible band only": playback runs through 8th-order Butterworth high- and low-pass filters at the edges
+   of the visible frequency range (-3 dB at each edge, flat in between). They follow zoom and pan while playing. */
+const BW_Q = [0.5098, 0.6013, 0.9000, 2.5629];   // Q of the four biquads of an 8th-order Butterworth (Web Audio wants them in dB)
+let band = null;
+function bandInput() {
+  if (!band) {
+    const mk = type => BW_Q.map(q => { const f = actx.createBiquadFilter(); f.type = type; f.Q.value = 20 * Math.log10(q); return f; });
+    band = { in: actx.createGain(), hp: mk('highpass'), lp: mk('lowpass'), wiring: '' };
+    updateBandFilter();
+  }
+  return band.in;
+}
+function updateBandFilter() {
+  if (!band) return;
+  const nyq = actx.sampleRate / 2, lo = fr[0], hi = fr[1];
+  const useHp = st.playBand && lo >= 1, useLp = st.playBand && hi < nyq * 0.98;
+  const t = actx.currentTime;
+  for (const f of band.hp) f.frequency.setTargetAtTime(Math.min(lo, nyq * 0.98), t, 0.01);
+  for (const f of band.lp) f.frequency.setTargetAtTime(Math.min(hi, nyq * 0.98), t, 0.01);
+  const wiring = `${useHp}${useLp}`;
+  if (wiring === band.wiring) return;
+  band.wiring = wiring;
+  const chain = [band.in, ...(useHp ? band.hp : []), ...(useLp ? band.lp : []), actx.destination];
+  for (const n of [band.in, ...band.hp, ...band.lp]) n.disconnect();
+  for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
 }
 function stopPlay() {
   if (A.play) { const n = A.play.n; A.pos = playTime(); A.play = null; try { n.stop(); } catch (e) {} }
