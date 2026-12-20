@@ -33,6 +33,7 @@ jobs:
       - name: Assemble the site
         if: github.event.action != 'closed'
         run: |
+          node scripts/build.js
           mkdir site
           cp waterfall.html site/index.html
       - name: Publish main
