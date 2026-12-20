@@ -52,7 +52,10 @@ test.describe('exports in the analysis view', () => {
 
   test('Waterfall PNG is the waterfall alone at device resolution', async ({ page }) => {
     const d = await download(page, '#bExpWf');
-    expect(d.name).toMatch(/^waterfall-reference-500-6000Hz_10\.00-30\.00s-.*\.png$/);
+    // file name carries the visible ranges (time rounds to the row grid, so compare loosely)
+    const m = d.name.match(/^waterfall-reference-500-6000Hz_([\d.]+)-([\d.]+)s-.*\.png$/);
+    expect(m).not.toBeNull();
+    expect(+m[1]).toBeCloseTo(10, 0); expect(+m[2]).toBeCloseTo(30, 0);
     const s = pngSize(d.data), dims = await page.evaluate(() => ({ w: pw, h: ph }));
     expect(s.sig).toBe('PNG'); expect({ w: s.w, h: s.h }).toEqual(dims);
   });

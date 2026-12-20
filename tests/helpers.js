@@ -104,12 +104,15 @@ function drawnFraction(page) {
     return lit / ph;
   });
 }
+/* Playwright doesn't wait for input handlers; let the page process queued events and draw. */
+const settle = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 /* Ctrl+wheel = what a trackpad pinch sends. Negative steps zoom in. */
 async function ctrlWheel(page, x, y, dy, times = 1) {
   await page.mouse.move(x, y);
   for (let i = 0; i < times; i++) {
     await page.keyboard.down('Control'); await page.mouse.wheel(0, dy); await page.keyboard.up('Control');
   }
+  await settle(page);
 }
 async function ctrlDrag(page, a, b) {
   await page.keyboard.down('Control');
@@ -117,6 +120,7 @@ async function ctrlDrag(page, a, b) {
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
   await page.keyboard.up('Control');
+  await settle(page);
 }
 /* Collect page errors; assert none at the end of a test. */
 function trackErrors(page) {
@@ -129,4 +133,4 @@ function trackErrors(page) {
 const sinesDb = (...amps) => 10 * Math.log10(amps.reduce((s, a) => s + a * a, 0));
 
 module.exports = { PAGE_URL, REF, sweepHzAt, makeWav, referenceWav, openViewer, loadWav, waitComplete, pointAt,
-                   viewState, setView, drawnFraction, ctrlWheel, ctrlDrag, trackErrors, sinesDb };
+                   viewState, setView, drawnFraction, ctrlWheel, ctrlDrag, settle, trackErrors, sinesDb };
