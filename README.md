@@ -73,3 +73,20 @@ On Linux, "device not found" usually means the browser can't reach PulseAudio/Pi
 - Check a capture source exists: `pactl list short sources` (ignore `.monitor` entries)
 - Snap browsers: `sudo snap connect firefox:audio-record` (or `chromium:audio-record`)
 - Flatpak browsers: `flatpak override --user --socket=pulseaudio <app-id>`
+
+## Tests
+
+The viewer is still a single HTML file; the repository also holds browser tests for it
+([Playwright](https://playwright.dev), headless Chromium). They drive the real page with synthetic audio of known
+content — a 1 kHz tone, a sweep, a click and a 5 kHz burst — and check the results against values worked out
+by hand: FFT frequency and level, band levels, zoom and pan ranges, playback following, exports, live input
+(Chrome's fake microphone) and the error shown when there is no microphone.
+
+```bash
+npm install
+npx playwright install chromium   # once, if Playwright's Chromium isn't installed yet
+npm test                          # the suite (~40 s)
+npm run test:perf                 # optional: timings on a 10-minute file, printed to the console
+```
+
+The tests also run on GitHub Actions for every push and pull request.
