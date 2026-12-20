@@ -1,0 +1,21 @@
+<main id="view">
+  <canvas id="spec"></canvas>
+  <canvas id="wf"></canvas>
+  <canvas id="overlay"></canvas>
+  <div id="readout"></div>
+  <div id="drop">Drop audio file to analyse</div>
+  <div id="splash">
+    <div class="card">
+      <h1>Waterfall Spectrum Viewer</h1>
+      <p>Real-time FFT spectrum and spectrogram, entirely in your browser.</p>
+      <div class="row">
+        <button data-act="mic">Microphone</button>
+        <button data-act="file">Audio file</button>
+        <button data-act="test">Test signal</button>
+      </div>
+      <p class="hint">Drag to pan, Ctrl+drag a box to zoom in, right-click to zoom back, pinch to zoom.<br>Files open whole in a zoomable view. Live input keeps the last 5 minutes — press
+        <b>Analyse</b> to zoom and scroll through it.<br>
+        Drop a file anywhere · Space pause/play · L lin/log · A auto level · S save PNG</p>
+    </div>
+  </div>
+</main>

@@ -1,10 +1,13 @@
 {
   "name": "waterfall-spectrum-viewer",
   "private": true,
-  "description": "Single-file waterfall spectrum viewer; this package only holds its browser tests.",
+  "description": "Waterfall spectrum viewer: sources in src/, built into the single-file waterfall.html.",
   "scripts": {
+    "build": "node scripts/build.js",
+    "build:check": "node scripts/build.js --check",
+    "pretest": "node scripts/build.js",
     "test": "playwright test",
-    "test:perf": "playwright test --grep @perf"
+    "test:perf": "npm run build && playwright test --grep @perf"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0"

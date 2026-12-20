@@ -1,0 +1,64 @@
+  :root {
+    --bg: #0b0e14; --panel: #131824; --line: #232b3b; --text: #d7deea; --dim: #8592a8;
+    --accent: #4da3ff;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body.mode-ana .live-only, body:not(.mode-ana) .ana-only { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  header, .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line); user-select: none; }
+  .bar { padding: 5px 12px; gap: 6px 10px; }
+  .brand { font-weight: 650; letter-spacing: .02em; margin-right: 4px; }
+  .grp { display: flex; align-items: center; gap: 4px; }
+  label { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); white-space: nowrap; }
+  output, .mono { color: var(--text); font-variant-numeric: tabular-nums; min-width: 3.2em; }
+  button, select, input[type=number] {
+    background: #1b2231; color: var(--text); border: 1px solid #2c3648; border-radius: 6px;
+    font: inherit; padding: 4px 9px; }
+  input[type=number] { width: 6.2em; padding: 4px 6px; }
+  button { cursor: pointer; }
+  button:hover, select:hover { border-color: #3f4d66; }
+  button.on { background: var(--accent); border-color: var(--accent); color: #071222; }
+  button.rec::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: #ff5a5f; margin-right: 6px; vertical-align: 1px; }
+  input[type=range] { width: 90px; accent-color: var(--accent); }
+  input[type=checkbox] { accent-color: var(--accent); margin: 0; }
+  /* Status text and buttons whose labels change must never change the header's height: a reflow
+     re-lays out the view (and would wipe the live waterfall's history). */
+  #info { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums;
+    flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  #bAna { min-width: 8.6em; }
+  #bAna.idle { visibility: hidden; }
+  #bPause, #bPlay { min-width: 5.4em; }
+  #anaName { font-weight: 600; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #anaHint { color: var(--dim); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; min-width: 0; flex: 1 1 200px; text-align: right; }
+  main { position: relative; flex: 1; min-height: 0; cursor: crosshair; touch-action: none; }
+  main canvas { position: absolute; display: block; }
+  #spec { left: 0; top: 0; }
+  #overlay { left: 0; top: 0; pointer-events: none; }
+  #wf { image-rendering: pixelated; }
+  #readout { position: absolute; pointer-events: none; background: rgba(12,16,24,.92); border: 1px solid #2f3a50;
+    border-radius: 6px; padding: 5px 8px; font-variant-numeric: tabular-nums; white-space: nowrap; display: none;
+    font-size: 12px; line-height: 1.45; }
+  #readout b { color: #fff; font-weight: 600; }
+  #splash { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(8,10,15,.72); backdrop-filter: blur(2px); cursor: default; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 26px 30px;
+    max-width: 560px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .card h1 { margin: 0 0 6px; font-size: 20px; }
+  .card p { color: var(--dim); margin: 6px 0; }
+  .card .row { display: flex; gap: 10px; justify-content: center; margin: 18px 0 14px; flex-wrap: wrap; }
+  .card .row button { padding: 9px 16px; font-size: 14px; }
+  .card .row button:first-child { background: var(--accent); border-color: var(--accent); color: #071222; }
+  .hint { font-size: 12px; }
+  #drop { position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: 12px; display: none;
+    align-items: center; justify-content: center; font-size: 18px; background: rgba(77,163,255,.08); pointer-events: none; }
+  #drop.show { display: flex; }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #3a1c22; color: #ffd6dc;
+    border: 1px solid #6b2a35; padding: 8px 14px; border-radius: 8px; display: none; max-width: 90vw; z-index: 10; }
+  #toast.info { background: #16233a; color: #d6e6ff; border-color: #2c4670; }
