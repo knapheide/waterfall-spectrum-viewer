@@ -5,7 +5,7 @@ const A = {
   cache: new Map(), cacheKey: '', dirty: true, complete: false, pending: new Set(), newData: false, lastRender: 0,
   imgK0: 0, imgSpr: 0,
   pos: 0, play: null, userT: 0, vals: null, drawn: null, full: true, cmT: 0,
-  ov: null, ovRows: 0, ovCanvas: document.createElement('canvas'), ovDirty: true, ovLo: 0, ovHi: 1, ovLog: false,
+  ov: null, ovRows: 0, ovPending: 0, ovMin: -120, ovMax: -20, ovCanvas: document.createElement('canvas'), ovDirty: true, ovLo: 0, ovHi: 1, ovLog: false,
   img: null, u32: null, colMax: null, tmp: null,
 };
 const OV_N = 1024;
@@ -31,11 +31,15 @@ function framesFor(k, spr, N, maxK) {
 }
 /* frames: concatenated raw windows (counts[r] of them for row r) → dB spectra, nb per row.
    Two real frames share one complex FFT. Runs on the main thread and inside the workers. */
+const BAND_BLK = 16;   // bins per block of the band-power sums (see bandDb)
 function spectraFromFrames(T, frames, counts, N) {
   const { re, im, win, rev, pow, sum } = T, nb = N >> 1, out = new Float32Array(counts.length * nb), sc = 1 / (4 * N * N);
   // Rows spanning several windows also get the mean power per bin (for the band level, where
   // max-hold would count a moving tone once per window). Same layout as out; null if never needed.
   const mean = counts.some(K => K > 1) ? new Float32Array(counts.length * nb) : null;
+  // Linear power (the mean across windows) summed over blocks of BAND_BLK bins, nblk per row, so the
+  // band level of any band costs a sum over blocks plus the bins at its two ragged edges.
+  const nblk = Math.ceil(nb / BAND_BLK), blk = new Float32Array(counts.length * nblk);
   let f = 0;
   for (let r = 0; r < counts.length; r++) {
     const K = counts[r];
@@ -57,12 +61,14 @@ function spectraFromFrames(T, frames, counts, N) {
     f += K;
     const o = r * nb;
     for (let b = 0; b < nb; b++) { const p = pow[b] * sc; out[o + b] = p > 1e-30 ? 10 * Math.log10(p) : -300; }
+    const p = K > 1 ? sum : pow, s = K > 1 ? sc / K : sc, ob = r * nblk;
+    for (let b = 0; b < nb; b++) blk[ob + ((b / BAND_BLK) | 0)] += p[b] * s;
     if (mean) {
       if (K > 1) for (let b = 0; b < nb; b++) { const p = sum[b] * sc / K; mean[o + b] = p > 1e-30 ? 10 * Math.log10(p) : -300; }
       else mean.set(out.subarray(o, o + nb), o);
     }
   }
-  out.mean = mean;   // expando: carried alongside the max-hold spectra
+  out.mean = mean; out.blk = blk;   // expandos: carried alongside the max-hold spectra
   return out;
 }
 function computeSpan(k, spr, N, maxK) {   // synchronous, main thread

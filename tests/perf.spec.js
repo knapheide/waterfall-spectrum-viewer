@@ -32,7 +32,7 @@ test.describe('performance @perf', () => {
       const t1 = Date.now();
       await page.waitForFunction(() => A.complete, null, { timeout: 240_000 });
       const zoom = Date.now() - t1;
-      console.log(`FFT ${fft}: decode + overview ${shown} ms · full view ${full} ms · after 10× zoom ${zoom} ms`);
+      console.log(`FFT ${fft}: decode → view shown ${shown} ms · then complete (view + overview) ${full} ms · after 10× zoom ${zoom} ms`);
       expect(full).toBeLessThan(120_000);
     });
   }
