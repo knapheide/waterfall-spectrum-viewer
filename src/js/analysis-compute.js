@@ -32,7 +32,7 @@ function framesFor(k, spr, N, maxK) {
 /* frames: concatenated raw windows (counts[r] of them for row r) → dB spectra, nb per row.
    Two real frames share one complex FFT. Runs on the main thread and inside the workers. */
 function spectraFromFrames(T, frames, counts, N) {
-  const { re, im, win, pow, sum } = T, nb = N >> 1, out = new Float32Array(counts.length * nb), sc = 1 / (4 * N * N);
+  const { re, im, win, rev, pow, sum } = T, nb = N >> 1, out = new Float32Array(counts.length * nb), sc = 1 / (4 * N * N);
   // Rows spanning several windows also get the mean power per bin (for the band level, where
   // max-hold would count a moving tone once per window). Same layout as out; null if never needed.
   const mean = counts.some(K => K > 1) ? new Float32Array(counts.length * nb) : null;
@@ -42,9 +42,10 @@ function spectraFromFrames(T, frames, counts, N) {
     pow.fill(0); sum.fill(0);
     for (let j = 0; j < K; j += 2) {
       const two = j + 1 < K, o1 = (f + j) * N;
-      for (let i = 0; i < N; i++) re[i] = frames[o1 + i] * win[i];
-      if (two) { const o2 = o1 + N; for (let i = 0; i < N; i++) im[i] = frames[o2 + i] * win[i]; } else im.fill(0);
-      fft(T);
+      // windowed samples go straight to their bit-reversed slots, so fftCore needs no reordering pass
+      for (let i = 0; i < N; i++) re[rev[i]] = frames[o1 + i] * win[i];
+      if (two) { const o2 = o1 + N; for (let i = 0; i < N; i++) im[rev[i]] = frames[o2 + i] * win[i]; } else im.fill(0);
+      fftCore(T);
       for (let b = 0; b < nb; b++) {
         const m = b ? N - b : 0, ar = re[b], ai = im[b], br = re[m], bi = im[m];
         const xr = ar + br, xi = ai - bi, p1 = xr * xr + xi * xi;   // (|X|·2)², the 4 is undone by sc

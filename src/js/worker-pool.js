@@ -3,6 +3,7 @@
 const WORKER_SRC = `'use strict'; const FFTT = {};
 ${fftTables}
 ${fft}
+${fftCore}
 ${spectraFromFrames}
 onmessage = e => { const d = e.data, out = spectraFromFrames(fftTables(d.N), d.frames, d.counts, d.N), mean = out.mean;
   postMessage({ id: d.id, out, mean }, mean ? [out.buffer, mean.buffer] : [out.buffer]); };`;
