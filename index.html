@@ -115,10 +115,11 @@
   <button id="bLive" title="Back to live view (Esc)">◀ Live</button>
   <span id="anaName"></span>
   <button id="bPlay" title="Play / pause from the play position (Space)">Play</button>
+  <label title="Play back only the visible frequency range (B). Follows zoom and pan while playing."><input type="checkbox" id="playBand"> Visible band only</label>
   <span id="anaTime" class="mono"></span>
   <button id="bFit" title="Show the whole recording (F / double-click)">Fit</button>
   <button id="bWav" title="Save the audio as WAV">WAV</button>
-  <span id="anaHint" title="Wheel: scroll time&#10;Ctrl+wheel / pinch: zoom time&#10;Shift+wheel: pan frequency&#10;Wheel over spectrum, or Alt+wheel: zoom frequency&#10;Drag: pan · Click: set play position&#10;Ctrl+drag (⌘+drag): zoom to box (thin box = one axis) · Right-click / Backspace: zoom back&#10;Pinch (trackpad or two fingers): zoom · Double-click / F: fit&#10;Overview strip: click or drag to jump&#10;Keys: Space play · ↑↓ PgUp PgDn Home End scroll · + / − zoom time · Esc back to live">Drag to pan · Ctrl+drag box zoom · right-click zoom back · pinch or Ctrl+wheel zoom · wheel scroll time · Shift+wheel pan Hz · wheel on spectrum or Alt+wheel zoom Hz · click to set play position</span>
+  <span id="anaHint" title="Wheel: scroll time&#10;Ctrl+wheel / pinch: zoom time&#10;Shift+wheel: pan frequency&#10;Wheel over spectrum, or Alt+wheel: zoom frequency&#10;Drag: pan · Click: set play position&#10;Ctrl+drag (⌘+drag): zoom to box (thin box = one axis) · Right-click / Backspace: zoom back&#10;Pinch (trackpad or two fingers): zoom · Double-click / F: fit&#10;Overview strip: click or drag to jump&#10;Keys: Space play · B visible band only · ↑↓ PgUp PgDn Home End scroll · + / − zoom time · Esc back to live">Drag to pan · Ctrl+drag box zoom · right-click zoom back · pinch or Ctrl+wheel zoom · wheel scroll time · Shift+wheel pan Hz · wheel on spectrum or Alt+wheel zoom Hz · click to set play position</span>
 </div>
 <main id="view">
   <canvas id="spec"></canvas>
@@ -151,7 +152,7 @@ let MR = MR_LIVE, ML = TL, mode = 'live';   // ML = left edge of the plots (afte
 
 /* ---------- settings ---------- */
 const DEF = { fftSize: 8192, smoothing: 0.3, minDb: -120, maxDb: -20, fMin: 0, fMax: 0, log: false,
-              cmap: 'turbo', speed: 1, peak: true, monitor: false, energy: true };
+              cmap: 'turbo', speed: 1, peak: true, monitor: false, energy: true, playBand: false };
 const st = Object.assign({}, DEF);
 try { Object.assign(st, JSON.parse(localStorage.getItem('wfsv-settings') || '{}')); } catch (e) {}
 st.paused = false;
@@ -719,10 +720,36 @@ function playFrom(t) {
   stopPlay();
   if (t >= A.dur - 0.02) t = 0;
   if (actx.state !== 'running') actx.resume();
-  const n = actx.createBufferSource(); n.buffer = A.buf; n.connect(actx.destination); n.start(0, t);
+  const n = actx.createBufferSource(); n.buffer = A.buf; n.connect(bandInput()); n.start(0, t);
   A.play = { n, t0: t, c0: actx.currentTime }; A.userT = 0;
   n.onended = () => { if (A.play && A.play.n === n) { A.pos = playTime(); A.play = null; updateAnaBar(); } };
   updateAnaBar();
+}
+/* "Visible band only": playback runs through 8th-order Butterworth high- and low-pass filters at the edges
+   of the visible frequency range (-3 dB at each edge, flat in between). They follow zoom and pan while playing. */
+const BW_Q = [0.5098, 0.6013, 0.9000, 2.5629];   // Q of the four biquads of an 8th-order Butterworth (Web Audio wants them in dB)
+let band = null;
+function bandInput() {
+  if (!band) {
+    const mk = type => BW_Q.map(q => { const f = actx.createBiquadFilter(); f.type = type; f.Q.value = 20 * Math.log10(q); return f; });
+    band = { in: actx.createGain(), hp: mk('highpass'), lp: mk('lowpass'), wiring: '' };
+    updateBandFilter();
+  }
+  return band.in;
+}
+function updateBandFilter() {
+  if (!band) return;
+  const nyq = actx.sampleRate / 2, lo = fr[0], hi = fr[1];
+  const useHp = st.playBand && lo >= 1, useLp = st.playBand && hi < nyq * 0.98;
+  const t = actx.currentTime;
+  for (const f of band.hp) f.frequency.setTargetAtTime(Math.min(lo, nyq * 0.98), t, 0.01);
+  for (const f of band.lp) f.frequency.setTargetAtTime(Math.min(hi, nyq * 0.98), t, 0.01);
+  const wiring = `${useHp}${useLp}`;
+  if (wiring === band.wiring) return;
+  band.wiring = wiring;
+  const chain = [band.in, ...(useHp ? band.hp : []), ...(useLp ? band.lp : []), actx.destination];
+  for (const n of [band.in, ...band.hp, ...band.lp]) n.disconnect();
+  for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
 }
 function stopPlay() {
   if (A.play) { const n = A.play.n; A.pos = playTime(); A.play = null; try { n.stop(); } catch (e) {} }
@@ -836,6 +863,7 @@ function layout() {
 function axisChanged(oldFr, oldLog) {
   buildMap();
   save();
+  updateBandFilter();
   if (mode === 'ana') { A.dirty = true; A.full = true; if (oldLog !== frLog) A.ovDirty = true; return; }
   if (!dbRing) return;
   // Live: resample the stored history into the new frequency axis so it isn't lost.
@@ -1248,7 +1276,7 @@ function syncControls() {
   $('#minDb').value = st.minDb; $('#maxDb').value = st.maxDb;
   $('#minDbO').textContent = st.minDb + ' dB'; $('#maxDbO').textContent = st.maxDb + ' dB';
   $('#scale').value = st.log ? 'log' : 'lin'; $('#cmap').value = st.cmap; $('#speed').value = st.speed;
-  $('#peak').checked = st.peak; $('#mon').checked = st.monitor; $('#energy').checked = st.energy;
+  $('#peak').checked = st.peak; $('#mon').checked = st.monitor; $('#energy').checked = st.energy; $('#playBand').checked = st.playBand;
   $('#bPause').classList.toggle('on', st.paused); $('#bPause').textContent = st.paused ? 'Resume' : 'Pause';
 }
 for (let n = 256; n <= 32768; n *= 2) { const o = document.createElement('option'); o.value = n; o.textContent = n; $('#fft').appendChild(o); }
@@ -1453,6 +1481,7 @@ $('#cmap').onchange = e => { st.cmap = e.target.value; buildLut(); makeGrad(); n
 $('#speed').onchange = e => { st.speed = +e.target.value; save(); };
 $('#peak').onchange = e => { st.peak = e.target.checked; if (mode === 'live') peak.fill(FLOOR); save(); };
 $('#energy').onchange = e => { st.energy = e.target.checked; save(); layout(); A.full = true; };
+$('#playBand').onchange = e => { st.playBand = e.target.checked; updateBandFilter(); save(); };
 $('#mon').onchange = e => { st.monitor = e.target.checked; applyMonitor(); save(); };
 $('#bPause').onclick = togglePause;
 $('#bClear').onclick = clearHistory;
@@ -1484,6 +1513,7 @@ document.addEventListener('keydown', e => {
     if (k === ' ') { e.preventDefault(); togglePlay(); }
     else if (k === 'escape') exitAnalysis(true);
     else if (k === 'f') resetView();
+    else if (k === 'b') { $('#playBand').checked = !st.playBand; $('#playBand').onchange({ target: $('#playBand') }); }
     else if (k === 'home') scroll(-1e12);
     else if (k === 'end') scroll(1e12);
     else if (k === 'arrowup') { e.preventDefault(); scroll(-Math.round(ph / 10)); }
