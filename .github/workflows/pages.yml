@@ -44,10 +44,51 @@ jobs:
           branch: gh-pages
           clean-exclude: pr-preview/
           force: false
-      - name: Publish the PR preview
+      # The preview steps below stand in for rossjrw/pr-preview-action, which
+      # pins actions that still run on the deprecated Node 20. The sticky
+      # comment keeps its "pr-preview" header, so it updates the comment that
+      # action left on open pull requests.
+      - name: Work out the PR preview's path
         if: github.event_name == 'pull_request'
-        uses: rossjrw/pr-preview-action@v1
+        env:
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          owner=${REPO%%/*}
+          echo "PREVIEW_DIR=pr-preview/pr-$PR" >> "$GITHUB_ENV"
+          echo "PREVIEW_URL=https://${owner,,}.github.io/${REPO#*/}/pr-preview/pr-$PR/" >> "$GITHUB_ENV"
+          mkdir -p empty
+      - name: Publish the PR preview
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        uses: JamesIves/github-pages-deploy-action@v4
         with:
-          source-dir: site
-          preview-branch: gh-pages
-          umbrella-dir: pr-preview
+          folder: site
+          branch: gh-pages
+          target-folder: ${{ env.PREVIEW_DIR }}
+          commit-message: Deploy preview for PR ${{ github.event.pull_request.number }}
+          force: false
+      - name: Link the PR preview
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        uses: marocchino/sticky-pull-request-comment@v4.0.2
+        with:
+          header: pr-preview
+          message: |
+            **Preview:** ${{ env.PREVIEW_URL }}
+
+            Built from ${{ github.event.pull_request.head.sha }}. It can take a minute or two for GitHub Pages to serve it.
+      - name: Remove the PR preview
+        if: github.event_name == 'pull_request' && github.event.action == 'closed'
+        uses: JamesIves/github-pages-deploy-action@v4
+        with:
+          folder: empty
+          branch: gh-pages
+          target-folder: ${{ env.PREVIEW_DIR }}
+          commit-message: Remove preview for PR ${{ github.event.pull_request.number }}
+          force: false
+      - name: Note the preview's removal
+        if: github.event_name == 'pull_request' && github.event.action == 'closed'
+        uses: marocchino/sticky-pull-request-comment@v4.0.2
+        with:
+          header: pr-preview
+          message: |
+            The preview of this pull request has been removed.
