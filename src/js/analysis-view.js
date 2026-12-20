@@ -81,7 +81,7 @@ function schedule(budget) {
     }
   }
   flush();
-  if (done) { A.complete = true; updateInfo(); }
+  if (done && !A.ovPending) { A.complete = true; updateInfo(); }
   return did;
 }
 const reproC = document.createElement('canvas');
@@ -147,10 +147,27 @@ function renderAna() {
   }
   peak.set(cm);
 }
+/* The overview's rows go to the worker pool (in jobs of 64) ahead of the view's, so the view opens
+   without waiting for it; the strip shows blank until all rows are in. Without workers: computed here. */
 function computeOverview() {
   const rows = Math.max(1, Math.min(1024, Math.ceil(A.len / 256))), nb = OV_N / 2, spr = A.dur / rows;
-  A.ov = new Float32Array(rows * nb); A.ovRows = rows;
-  for (let r = 0; r < rows; r++) A.ov.set(computeSpan(r, spr, OV_N, 16), r * nb);
+  A.ov = new Float32Array(rows * nb).fill(-300); A.ovRows = rows; A.ovPending = 0; A.ovMin = -120; A.ovMax = -20;
+  if (pool.ok) {
+    for (let r0 = 0; r0 < rows; r0 += 64) {
+      const job = { N: OV_N, key: 'ov', ov: A.ov, rows: [], counts: [], centers: [] };
+      for (let r = r0; r < Math.min(rows, r0 + 64); r++) {
+        const c = framesFor(r, spr, OV_N, 16);
+        job.rows.push(r); job.counts.push(c.length); job.centers.push(...c);
+      }
+      dispatch(job); A.ovPending++;
+    }
+    A.ovDirty = true;
+  } else {
+    for (let r = 0; r < rows; r++) A.ov.set(computeSpan(r, spr, OV_N, 16), r * nb);
+    overviewDone();
+  }
+}
+function overviewDone() {
   // The overview is only for navigation, so it gets its own contrast instead of floor/ceiling.
   const smp = []; for (let i = 0; i < A.ov.length; i += 7) if (A.ov[i] > -250) smp.push(A.ov[i]);
   smp.sort((x, y) => x - y);
