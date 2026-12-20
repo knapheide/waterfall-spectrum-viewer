@@ -1,7 +1,10 @@
 # Waterfall Spectrum Viewer
 
 A real-time FFT spectrum and waterfall (spectrogram) viewer in a single, dependency-free HTML file.
-Open `waterfall.html` in any modern browser — no build step, no server, works offline.
+Open it in any modern browser — no server, no install, works offline. The page is built from the sources in
+[`src/`](src); the built file isn't kept in the repository. Use the published copy below (save it to keep a copy
+that works offline), or build it yourself with `npm run build` (Node.js only) and open `dist/waterfall.html`
+(see [Development](#development)).
 
 The latest version from `main` is at <https://knapheide.github.io/waterfall-spectrum-viewer/>.
 Each pull request gets a preview at `https://knapheide.github.io/waterfall-spectrum-viewer/pr-preview/pr-<number>/`, linked in a comment on the PR (both published by `.github/workflows/pages.yml`).
@@ -78,9 +81,49 @@ On Linux, "device not found" usually means the browser can't reach PulseAudio/Pi
 - Snap browsers: `sudo snap connect firefox:audio-record` (or `chromium:audio-record`)
 - Flatpak browsers: `flatpak override --user --socket=pulseaudio <app-id>`
 
+## Development
+
+The page is written as separate files under `src/` and combined into the single `dist/waterfall.html` by a small
+build script with no dependencies (Node.js only):
+
+| Path | Contents |
+|------|----------|
+| `src/index.html` | page template: lists the files below in order |
+| `src/styles.css` | all styles |
+| `src/html/` | markup: `header.html` (toolbar), `analysis-bar.html`, `view.html` (canvases, splash) |
+| `src/js/core.js` | constants, settings and `localStorage` |
+| `src/js/colormaps.js` | colormaps and lookup table |
+| `src/js/audio.js` | audio context, mic / file / test sources, live capture worklet |
+| `src/js/fft.js` | radix-2 FFT |
+| `src/js/analysis-compute.js` | analysis state, windowing, spectra from frames |
+| `src/js/worker-pool.js` | Web Worker pool for the analysis FFTs |
+| `src/js/analysis-view.js` | analysis rows, scheduling, rendering, overview, playback, WAV |
+| `src/js/geometry.js` | layout and frequency ↔ pixel mapping, frequency zoom and pan |
+| `src/js/energy.js` | band level |
+| `src/js/live.js` | live per-frame processing |
+| `src/js/drawing.js` | spectrum, waterfall, axes, energy panel, overlay |
+| `src/js/loop.js` | main animation loop |
+| `src/js/ui.js` | info line, toasts, controls, auto level |
+| `src/js/export.js` | JSON / PNG exports |
+| `src/js/zoom.js` | box zoom and zoom history |
+| `src/js/controls.js` | button and keyboard bindings |
+| `src/js/pointer.js` | mouse, wheel, touch pinch, drag and drop |
+| `src/js/boot.js` | start-up |
+
+A line holding only `<!-- @include path -->` in the template is replaced by that file. All JS files go into one
+`<script>`, so they share one scope and run in the order the template lists them — keep that order when adding
+code (a file may use what earlier files define at load time; functions may refer to anything).
+
+```bash
+npm run build   # write dist/waterfall.html from src/
+```
+
+`dist/` is ignored by git: commit only `src/`. `npm test` rebuilds first (run `npm run build` before calling
+`npx playwright test` directly), and the Pages workflow builds the published copy.
+
 ## Tests
 
-The viewer is still a single HTML file; the repository also holds browser tests for it
+The viewer ships as a single HTML file; the repository also holds browser tests for it
 ([Playwright](https://playwright.dev), headless Chromium). They drive the real page with synthetic audio of known
 content — a 1 kHz tone, a sweep, a click and a 5 kHz burst — and check the results against values worked out
 by hand: FFT frequency and level, band levels, zoom and pan ranges, playback following, exports, live input

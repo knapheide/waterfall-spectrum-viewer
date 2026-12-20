@@ -2,7 +2,7 @@
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-const PAGE_URL = pathToFileURL(path.join(__dirname, '..', 'waterfall.html')).href;
+const PAGE_URL = pathToFileURL(path.join(__dirname, '..', 'dist', 'waterfall.html')).href;
 
 /* Deterministic noise so runs are repeatable. */
 function rng(seed = 1) {

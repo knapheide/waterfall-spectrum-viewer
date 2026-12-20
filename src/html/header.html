@@ -1,0 +1,38 @@
+<header>
+  <span class="brand">Waterfall</span>
+  <div class="grp">
+    <button id="bMic" title="Live microphone / line input">Mic</button>
+    <button id="bFile" title="Open an audio file for full analysis">File</button>
+    <button id="bTest" title="Built-in live test signal">Test</button>
+    <button id="bStop" class="live-only" title="Stop source">Stop</button>
+    <button id="bAna" class="live-only rec idle" title="Open the captured audio (last 5 min) in the zoomable analysis view (Enter)">Analyse</button>
+    <input type="file" id="fileIn" accept="audio/*,video/*" hidden>
+  </div>
+  <label id="devWrap" class="live-only" hidden>Input <select id="dev"></select></label>
+  <label>FFT <select id="fft"></select></label>
+  <label class="live-only" title="Analyser time smoothing">Smooth <input type="range" id="smooth" min="0" max="0.95" step="0.05"></label>
+  <label>Floor <input type="range" id="minDb" min="-180" max="-10" step="1"><output id="minDbO"></output></label>
+  <label>Ceil <input type="range" id="maxDb" min="-150" max="20" step="1"><output id="maxDbO"></output></label>
+  <button id="bAuto" title="Fit floor/ceiling to the visible signal (A)">Auto</button>
+  <label>Scale <select id="scale"><option value="lin">Linear</option><option value="log">Log</option></select></label>
+  <label>Hz <input type="number" id="fMin" min="0" step="1"> – <input type="number" id="fMax" min="1" step="1"></label>
+  <label>Colors <select id="cmap"></select></label>
+  <label class="live-only">Speed <select id="speed">
+    <option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option>
+    <option value="2">2×</option><option value="4">4×</option></select></label>
+  <label><input type="checkbox" id="peak"> Peak</label>
+  <label title="Panel left of the waterfall: total level in the visible frequency range over time"><input type="checkbox" id="energy"> Energy</label>
+  <label class="live-only" title="Play the live source through the speakers"><input type="checkbox" id="mon"> Monitor</label>
+  <div class="grp">
+    <button id="bPause" class="live-only" title="Pause (Space)">Pause</button>
+    <button id="bClear" class="live-only" title="Clear history and capture (C)">Clear</button>
+    <button id="bZoomBack" title="Undo the last box zoom (Backspace / right-click)" disabled>Zoom back</button>
+    <button id="bPng" title="Save a screenshot of the whole view (S)">Screenshot</button>
+  </div>
+  <div class="grp" title="Export data">
+    <button id="bExpSpec" title="Spectrum shown in the top panel, at full FFT-bin resolution over the visible band, as JSON">Spectrum JSON</button>
+    <button id="bExpBand" title="Band level of every row in view (the visible frequency band over time), as JSON">Band JSON</button>
+    <button id="bExpWf" title="The waterfall image alone at full resolution, as PNG">Waterfall PNG</button>
+  </div>
+  <span id="info"></span>
+</header>
