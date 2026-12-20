@@ -3,6 +3,10 @@
 A real-time FFT spectrum and waterfall (spectrogram) viewer in a single, dependency-free HTML file.
 Open `waterfall.html` in any modern browser — no build step, no server, works offline.
 
+The latest version from `main` is at <https://knapheide.github.io/waterfall-spectrum-viewer/>.
+Each pull request gets a preview at `https://knapheide.github.io/waterfall-spectrum-viewer/pr-preview/pr-<number>/`, linked in a comment on the PR (both published by `.github/workflows/pages.yml`).
+Each publish adds a commit to the `gh-pages` branch; the **Prune gh-pages** workflow (Actions tab → Run workflow) squashes it to a single commit and removes previews of closed pull requests.
+
 ## Features
 
 - **Live view:** microphone/line input (with device picker) or built-in test signal, scrolling waterfall
