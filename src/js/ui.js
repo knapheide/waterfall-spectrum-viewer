@@ -23,7 +23,7 @@ function syncControls() {
   $('#minDb').value = st.minDb; $('#maxDb').value = st.maxDb;
   $('#minDbO').textContent = st.minDb + ' dB'; $('#maxDbO').textContent = st.maxDb + ' dB';
   $('#scale').value = st.log ? 'log' : 'lin'; $('#cmap').value = st.cmap; $('#speed').value = st.speed;
-  $('#peak').checked = st.peak; $('#mon').checked = st.monitor; $('#energy').checked = st.energy;
+  $('#peak').checked = st.peak; $('#mon').checked = st.monitor; $('#energy').checked = st.energy; $('#playBand').checked = st.playBand;
   $('#bPause').classList.toggle('on', st.paused); $('#bPause').textContent = st.paused ? 'Resume' : 'Pause';
 }
 for (let n = 256; n <= 32768; n *= 2) { const o = document.createElement('option'); o.value = n; o.textContent = n; $('#fft').appendChild(o); }

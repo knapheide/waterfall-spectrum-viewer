@@ -18,6 +18,8 @@ Each publish adds a commit to the `gh-pages` branch; the **Prune gh-pages** work
   - Live input is captured continuously (last 5 minutes) — press **Analyse** to open it in the same view
   - Overview strip of the whole recording with the current viewport; click/drag it to jump
   - Playback with a moving play position; click the spectrogram to set where playback starts
+  - **Visible band only** (B): play back just the frequency range in view (8th-order Butterworth high/low-pass
+    at its edges); the filters follow zoom and pan while playing
   - Spectrum panel shows the slice under the cursor plus the max over the visible time
   - Export the audio as WAV (handy for mic captures)
 - **Band level panel** (left of the waterfall, toggle with **Energy**): the total level of everything in the
@@ -53,6 +55,7 @@ Each publish adds a commit to the `gh-pages` branch; the **Prune gh-pages** work
 | Double-click / F | reset frequency | fit whole recording |
 | Space | pause / resume | play / pause |
 | Enter | open capture in analysis view | — |
+| B | — | toggle **Visible band only** playback |
 | ↑ ↓ PgUp PgDn Home End | — | scroll time |
 | + / − | — | zoom time |
 | Esc | — | back to live |

@@ -22,6 +22,7 @@ $('#cmap').onchange = e => { st.cmap = e.target.value; buildLut(); makeGrad(); n
 $('#speed').onchange = e => { st.speed = +e.target.value; save(); };
 $('#peak').onchange = e => { st.peak = e.target.checked; if (mode === 'live') peak.fill(FLOOR); save(); };
 $('#energy').onchange = e => { st.energy = e.target.checked; save(); layout(); A.full = true; };
+$('#playBand').onchange = e => { st.playBand = e.target.checked; updateBandFilter(); save(); };
 $('#mon').onchange = e => { st.monitor = e.target.checked; applyMonitor(); save(); };
 $('#bPause').onclick = togglePause;
 $('#bClear').onclick = clearHistory;
@@ -53,6 +54,7 @@ document.addEventListener('keydown', e => {
     if (k === ' ') { e.preventDefault(); togglePlay(); }
     else if (k === 'escape') exitAnalysis(true);
     else if (k === 'f') resetView();
+    else if (k === 'b') { $('#playBand').checked = !st.playBand; $('#playBand').onchange({ target: $('#playBand') }); }
     else if (k === 'home') scroll(-1e12);
     else if (k === 'end') scroll(1e12);
     else if (k === 'arrowup') { e.preventDefault(); scroll(-Math.round(ph / 10)); }
