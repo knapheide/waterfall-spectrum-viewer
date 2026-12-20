@@ -19,7 +19,15 @@ Open `waterfall.html` in any modern browser — no build step, no server, works 
 - **Navigation:** drag to pan, Ctrl+drag a box to zoom in (right-click steps back), pinch to zoom on trackpads and touchscreens
 - Linear or log frequency axis, FFT size 256–32768, adjustable floor/ceiling with **Auto** level
 - Colormaps: Turbo, Viridis, Inferno, Magma, Classic, Gray
-- Hover readout of frequency, time and level; PNG export; settings persist in `localStorage`
+- Hover readout of frequency, time and level; settings persist in `localStorage`
+- **Export:**
+  - **Spectrum JSON** — the spectrum in the top panel (live frame, or the analysis slice under the cursor / at the
+    play position) at full FFT-bin resolution over the visible band, plus the peak line as drawn
+  - **Band JSON** — the band level for every row in view, with times (analysis: seconds into the recording;
+    live: seconds before now plus wall-clock timestamps)
+  - **Waterfall PNG** — the waterfall image alone at full resolution, file name includes the frequency/time range
+  - **Screenshot** — the whole view with axes and panels (S)
+  - **WAV** — the analysed audio (analysis view)
 
 ## Controls
 
