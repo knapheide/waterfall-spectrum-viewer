@@ -1347,7 +1347,7 @@ document.addEventListener('keydown', e => {
     else if (k === 'pageup') { e.preventDefault(); scroll(-Math.round(ph * 0.9)); }
     else if (k === 'pagedown') { e.preventDefault(); scroll(Math.round(ph * 0.9)); }
     else if (k === '+' || k === '=') zoomTime(SH + WH / 2, 1 / 1.5);
-    else if (k === '-' || k === '_') zoomTime(SH + WH / 2, 1.5);
+    else if (k === '-' || k === '_') zoomAt({ x: ML + cssPW / 2, y: SH + WH / 2 }, 1.5, 'time');
   }
 });
 
@@ -1363,7 +1363,27 @@ let drag = null;
    spectrogram, frequency over the spectrum panel and in the live view. k < 1 zooms in. */
 function pinchAt(p, k) {
   if (!inPlot(p) || !isFinite(k) || k <= 0) return;
-  if (mode === 'ana' && A.buf && p.y >= SH) zoomTime(p.y, k); else zoomFreqBy(p.x, k);
+  zoomAt(p, k, mode === 'ana' && A.buf && p.y >= SH ? 'time' : 'freq');
+}
+/* Fraction of the full frequency range on screen (1 = fully zoomed out), in the axis' own scale. */
+function fSpan(f = fr) {
+  const nyq = sr() / 2, minF = frLog ? Math.max(sr() / st.fftSize, 1) : 0;
+  return frLog ? Math.log(f[1] / f[0]) / Math.log(nyq / minF) : (f[1] - f[0]) / (nyq - minF);
+}
+const timeSpan = () => A.spr / fitSpr();   // 1 = whole recording visible
+/* Zoom by k around p on the primary axis. When zooming out and that axis reaches full scale,
+   whatever is left of k carries on to the other axis (analysis view only — live has no time zoom). */
+function zoomAt(p, k, primary) {
+  const ana = mode === 'ana' && A.buf;
+  if (primary === 'time' && ana) {
+    const s0 = A.spr; zoomTime(p.y, k);
+    const rest = k * s0 / A.spr;
+    if (k > 1 && rest > 1.0001 && timeSpan() > 0.9999) zoomFreqBy(p.x, rest);
+  } else {
+    const w0 = fSpan(); zoomFreqBy(p.x, k);
+    const rest = k * w0 / fSpan();
+    if (ana && k > 1 && rest > 1.0001 && fSpan() > 0.9999) zoomTime(p.y >= SH ? p.y : SH + WH / 2, rest);
+  }
 }
 /* Two-finger touch pinch: each axis scales with the fingers' spread along it, and the point
    between the fingers stays under them, so moving both fingers also pans. */
@@ -1371,7 +1391,7 @@ const touches = new Map();
 let pinch = null;
 function startPinch() {
   const [a, b] = [...touches.values()];
-  pinch = { a0: { ...a }, b0: { ...b }, fr: fr.slice(), log: frLog, spr: A.spr, k0: A.k0,
+  pinch = { a0: { ...a }, b0: { ...b }, fr: fr.slice(), log: frLog, spr: A.spr, k0: A.k0, span: fSpan(),
             time: mode === 'ana' && !!A.buf && (a.y + b.y) / 2 >= SH };
   drag = null;
 }
@@ -1379,7 +1399,12 @@ function applyPinch() {
   const P = pinch, [a, b] = [...touches.values()];
   const cx0 = (P.a0.x + P.b0.x) / 2, cy0 = (P.a0.y + P.b0.y) / 2, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
   const sx0 = Math.abs(P.a0.x - P.b0.x), sy0 = Math.abs(P.a0.y - P.b0.y);
-  const kx = sx0 > 40 ? sx0 / Math.max(8, Math.abs(a.x - b.x)) : 1, ky = sy0 > 40 ? sy0 / Math.max(8, Math.abs(a.y - b.y)) : 1;
+  let kx = sx0 > 40 ? sx0 / Math.max(8, Math.abs(a.x - b.x)) : 1, ky = sy0 > 40 ? sy0 / Math.max(8, Math.abs(a.y - b.y)) : 1;
+  if (P.time) {   // an axis zoomed out past full scale passes the rest on to the other axis
+    const overT = ky * P.spr / fitSpr(), overF = kx * P.span;
+    if (ky > 1 && overT > 1) kx *= overT;
+    if (kx > 1 && overF > 1) ky *= overF;
+  }
   const [fa, fb] = P.fr, t0 = (cx0 - ML) / cssPW, t1 = (cx - ML) / cssPW, nyq = sr() / 2;
   let lo, hi;
   if (P.log) { const la = Math.log(fa), w = (Math.log(fb) - la) * kx, lf = la + (Math.log(fb) - la) * t0; lo = Math.exp(lf - t1 * w); hi = Math.exp(lf + (1 - t1) * w); }
@@ -1462,7 +1487,7 @@ view.addEventListener('wheel', e => {
     if (dy) { A.k0 += Math.round(dy * dpr); clampView(); }
     return;
   }
-  zoomFreq(p.x, dy || dx);
+  zoomAt(p, Math.exp((dy || dx) * 0.0015), 'freq');
 }, { passive: false });
 /* Safari reports trackpad pinch as gesture events instead of Ctrl+wheel. */
 let gScale = 1;
