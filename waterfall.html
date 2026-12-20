@@ -382,7 +382,7 @@ const A = {
   spr: 0.01, k0: 0,                      // seconds per device-pixel row, index of top row (row k covers [k*spr,(k+1)*spr))
   cache: new Map(), cacheKey: '', dirty: true, complete: false, pending: new Set(), newData: false, lastRender: 0,
   imgK0: 0, imgSpr: 0,
-  pos: 0, play: null,
+  pos: 0, play: null, userT: 0, vals: null, drawn: null, full: true, cmT: 0,
   ov: null, ovRows: 0, ovCanvas: document.createElement('canvas'), ovDirty: true, ovLo: 0, ovHi: 1, ovLog: false,
   img: null, u32: null, colMax: null, tmp: null,
 };
@@ -512,6 +512,11 @@ function clampView() {
 }
 function fitTime() { setSpr(fitSpr()); A.k0 = 0; clampView(); }
 function zoomTime(yCss, factor) {
+  if (A.play) {   // while playing, zoom around the play position (40% down if it is off-screen)
+    const yp = SH + (playTime() / A.spr - A.k0) / dpr;
+    yCss = yp >= SH && yp <= H ? yp : SH + WH * 0.4;
+    if (!(yp >= SH && yp <= H)) A.k0 = playTime() / A.spr - (yCss - SH) * dpr;
+  }
   const r = (yCss - SH) * dpr, t = (A.k0 + r) * A.spr;
   setSpr(A.spr * factor);
   A.k0 = Math.round(t / A.spr - r); clampView();
@@ -534,9 +539,9 @@ function getRow(k) {
 function schedule(budget) {
   const N = st.fftSize, key = A.spr + '|' + N;
   if (key !== A.cacheKey) { A.cacheKey = key; A.cache = new Map(); A.pending = new Set(); }
-  const maxRows = Math.max(ph + 64, Math.floor(120e6 / (N / 2 * 4 * (A.spr * A.sr > N / 2 ? 2 : 1))));
-  if (A.cache.size > maxRows) {
-    const margin = Math.floor((maxRows - ph) / 2), lo = A.k0 - margin, hi = A.k0 + ph + margin;
+  const maxRows = Math.max(2 * ph + 64, Math.floor(120e6 / (N / 2 * 4 * (A.spr * A.sr > N / 2 ? 2 : 1))));
+  if (A.cache.size > maxRows) {   // keep the view, a view's worth below it (look-ahead) and a margin
+    const margin = Math.floor((maxRows - 2 * ph) / 2), lo = A.k0 - margin, hi = A.k0 + 2 * ph + margin;
     for (const k of A.cache.keys()) if (k < lo || k > hi) A.cache.delete(k);
   }
   const t0 = performance.now(), end = Math.min(A.k0 + ph, totalRows()), workers = pool.ok;
@@ -560,40 +565,85 @@ function schedule(budget) {
       if (performance.now() - t0 > budget) break scan;
     }
   }
+  // While playing, compute what is about to scroll into view (up to ~2 s or one view ahead).
+  if (done && A.play) {
+    const aEnd = Math.min(totalRows(), end + Math.min(ph, Math.ceil(2 / A.spr)));
+    ahead:
+    for (let k = end; k < aEnd; k++) {
+      if (A.cache.has(k) || A.pending.has(k)) continue;
+      if (!workers) { A.cache.set(k, computeSpan(k, A.spr, N, 8)); if (performance.now() - t0 > budget) break; continue; }
+      if (!job) { if (!poolFree()) break ahead; job = { N, key, rows: [], counts: [], centers: [] }; }
+      const c = framesFor(k, A.spr, N, 8);
+      job.rows.push(k); job.counts.push(c.length); job.centers.push(...c); A.pending.add(k);
+      if (job.rows.length >= 8 || job.centers.length * N >= 1 << 21) flush();
+      if (performance.now() - t0 > budget) break;
+    }
+  }
   flush();
   if (done) { A.complete = true; updateInfo(); }
   return did;
 }
 const reproC = document.createElement('canvas');
+/* Draws the analysis waterfall incrementally: each screen row remembers which spectrum it shows
+   (A.drawn) and its mapped levels (A.vals), so only new or changed rows are mapped and coloured.
+   Scrolling shifts the existing rows; zooming stretches the old picture as a preview. */
 function renderAna() {
+  const c0 = lutRgb[0];
   if (A.imgK0 !== A.k0 || A.imgSpr !== A.spr) {
-    // Stretch/shift what is on screen to the new time window as an instant preview;
-    // rows are then repainted as their spectra arrive.
-    reproC.width = pw; reproC.height = ph;
-    reproC.getContext('2d').drawImage(wfC, 0, 0);
-    const c = lutRgb[0];
-    wg.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; wg.fillRect(0, 0, pw, ph);
-    if (A.imgSpr) {
-      const ratio = A.imgSpr / A.spr;
-      wg.imageSmoothingEnabled = ratio > 1;
-      wg.drawImage(reproC, 0, 0, pw, ph, 0, A.imgK0 * ratio - A.k0, pw, ph * ratio);
+    const d = A.k0 - A.imgK0;
+    if (A.imgSpr && A.imgSpr === A.spr && Math.abs(d) < ph) {   // pure scroll: move rows
+      const n = ph - Math.abs(d), u = A.u32, v = A.vals, dr = A.drawn, en = A.enView;
+      if (d > 0) { u.copyWithin(0, d * pw); v.copyWithin(0, d * pw); dr.copyWithin(0, d); en.copyWithin(0, d); }
+      else if (d < 0) { u.copyWithin(-d * pw, 0, n * pw); v.copyWithin(-d * pw, 0, n * pw); dr.copyWithin(-d, 0, n); en.copyWithin(-d, 0, n); }
+      const r0 = d > 0 ? n : 0, r1 = d > 0 ? ph : -d;
+      u.fill(lut[0], r0 * pw, r1 * pw); v.fill(FLOOR, r0 * pw, r1 * pw); dr.fill(null, r0, r1); en.fill(NaN, r0, r1);
+      // same move on the canvas (GPU copy), so only rows that change need uploading
+      wg.imageSmoothingEnabled = false;
+      wg.drawImage(wfC, 0, -d);
+      wg.fillStyle = `rgb(${c0[0]},${c0[1]},${c0[2]})`; wg.fillRect(0, r0, pw, r1 - r0);
+    } else {   // zoom (or first draw): stretch what is on screen as an instant preview
+      reproC.width = pw; reproC.height = ph;
+      reproC.getContext('2d').drawImage(wfC, 0, 0);
+      wg.fillStyle = `rgb(${c0[0]},${c0[1]},${c0[2]})`; wg.fillRect(0, 0, pw, ph);
+      if (A.imgSpr) {
+        const ratio = A.imgSpr / A.spr;
+        wg.imageSmoothingEnabled = ratio > 1;
+        wg.drawImage(reproC, 0, 0, pw, ph, 0, A.imgK0 * ratio - A.k0, pw, ph * ratio);
+      }
+      A.img = wg.getImageData(0, 0, pw, ph); A.u32 = new Uint32Array(A.img.data.buffer);
+      A.vals.fill(FLOOR); A.drawn.fill(null); A.enView.fill(NaN);
     }
-    A.img = wg.getImageData(0, 0, pw, ph); A.u32 = new Uint32Array(A.img.data.buffer);
     A.imgK0 = A.k0; A.imgSpr = A.spr;
   }
-  const u = A.u32, tmp = A.tmp, cm = A.colMax, total = totalRows();
-  cm.fill(FLOOR);
-  const en = A.enView; en.fill(NaN);
+  if (A.full) { A.full = false; A.drawn.fill(null); }   // colours, levels or frequency axis changed
+  const u = A.u32, vals = A.vals, dr = A.drawn, en = A.enView, total = totalRows();
+  let dMin = ph, dMax = -1;
   for (let r = 0; r < ph; r++) {
     const k = A.k0 + r, base = r * pw;
-    if (k >= total) { u.fill(BGPX, base, base + pw); continue; }
+    if (k >= total) {
+      if (dr[r] !== 'bg') { u.fill(BGPX, base, base + pw); vals.fill(FLOOR, base, base + pw); dr[r] = 'bg'; en[r] = NaN; if (r < dMin) dMin = r; dMax = r; }
+      continue;
+    }
     const spec = getRowApprox(k);
-    if (!spec) continue;
-    if (st.energy) en[r] = energyOf(spec);
-    mapSpec(spec, tmp);
-    for (let x = 0; x < pw; x++) { const v = tmp[x]; u[base + x] = lut[level(v)]; if (v > cm[x]) cm[x] = v; }
+    if (!spec || spec === dr[r]) continue;
+    if (r < dMin) dMin = r; dMax = r;
+    const rv = vals.subarray(base, base + pw);
+    mapSpec(spec, rv);
+    for (let x = 0; x < pw; x++) u[base + x] = lut[level(rv[x])];
+    dr[r] = spec;
+    en[r] = st.energy ? energyOf(spec) : NaN;
   }
-  wg.putImageData(A.img, 0, 0);
+  if (dMax >= dMin) wg.putImageData(A.img, 0, 0, 0, dMin, pw, dMax - dMin + 1);   // upload changed rows only
+  // peak line = max over the visible time (a few times a second while playing)
+  const now = performance.now();
+  if (A.play && now - A.cmT < 300) return;
+  A.cmT = now;
+  const cm = A.colMax; cm.fill(FLOOR);
+  for (let r = 0; r < ph; r++) {
+    if (!dr[r] || dr[r] === 'bg') continue;
+    const base = r * pw;
+    for (let x = 0; x < pw; x++) { const v = vals[base + x]; if (v > cm[x]) cm[x] = v; }
+  }
   peak.set(cm);
 }
 function computeOverview() {
@@ -663,7 +713,7 @@ function playFrom(t) {
   if (t >= A.dur - 0.02) t = 0;
   if (actx.state !== 'running') actx.resume();
   const n = actx.createBufferSource(); n.buffer = A.buf; n.connect(actx.destination); n.start(0, t);
-  A.play = { n, t0: t, c0: actx.currentTime };
+  A.play = { n, t0: t, c0: actx.currentTime }; A.userT = 0;
   n.onended = () => { if (A.play && A.play.n === n) { A.pos = playTime(); A.play = null; updateAnaBar(); } };
   updateAnaBar();
 }
@@ -771,6 +821,7 @@ function layout() {
   row = new Float32Array(pw).fill(FLOOR); peak = new Float32Array(pw).fill(FLOOR);
   A.img = wg.createImageData(pw, ph); A.u32 = new Uint32Array(A.img.data.buffer);
   A.colMax = new Float32Array(pw); A.tmp = new Float32Array(pw); A.imgSpr = 0; A.enView = new Float32Array(ph).fill(NaN);
+  A.vals = new Float32Array(pw * ph).fill(FLOOR); A.drawn = new Array(ph).fill(null); A.full = true;
   buildMap(); makeGrad(); needRecolor = true;
   if (mode === 'ana' && A.buf) { clampView(); A.ovDirty = true; }
 }
@@ -778,7 +829,7 @@ function layout() {
 function axisChanged(oldFr, oldLog) {
   buildMap();
   save();
-  if (mode === 'ana') { A.dirty = true; if (oldLog !== frLog) A.ovDirty = true; return; }
+  if (mode === 'ana') { A.dirty = true; A.full = true; if (oldLog !== frLog) A.ovDirty = true; return; }
   if (!dbRing) return;
   // Live: resample the stored history into the new frequency axis so it isn't lost.
   if (oldFr && (oldFr[0] !== fr[0] || oldFr[1] !== fr[1] || oldLog !== frLog)) {
@@ -1137,10 +1188,11 @@ function liveFrame(now, dt) {
   drawWaterfall();
 }
 function anaFrame() {
-  if (needRecolor) { needRecolor = false; A.dirty = true; }
-  if (A.play && !drag) {   // keep the play position in view
+  if (needRecolor) { needRecolor = false; A.dirty = true; A.full = true; }
+  if (A.play && !drag && !pinch && performance.now() - A.userT > 1200) {
+    // follow the play position: it rides 40% down the view and the waterfall scrolls under it
     const r = playTime() / A.spr - A.k0;
-    if (r > ph * 0.92 || r < 0) { A.k0 = Math.floor(playTime() / A.spr - ph * 0.08); clampView(); }
+    if (r > ph * 0.4 || r < 0) { const k0 = Math.round(playTime() / A.spr - ph * 0.4); if (k0 !== A.k0) { A.k0 = k0; clampView(); } }
   }
   if (!A.complete && schedule(8)) A.newData = true;
   const now = performance.now();
@@ -1393,7 +1445,7 @@ $('#fMin').onchange = $('#fMax').onchange = () => {
 $('#cmap').onchange = e => { st.cmap = e.target.value; buildLut(); makeGrad(); needRecolor = true; A.ovDirty = true; save(); };
 $('#speed').onchange = e => { st.speed = +e.target.value; save(); };
 $('#peak').onchange = e => { st.peak = e.target.checked; if (mode === 'live') peak.fill(FLOOR); save(); };
-$('#energy').onchange = e => { st.energy = e.target.checked; save(); layout(); };
+$('#energy').onchange = e => { st.energy = e.target.checked; save(); layout(); A.full = true; };
 $('#mon').onchange = e => { st.monitor = e.target.checked; applyMonitor(); save(); };
 $('#bPause').onclick = togglePause;
 $('#bClear').onclick = clearHistory;
@@ -1420,6 +1472,7 @@ document.addEventListener('keydown', e => {
     else if (k === 'c') clearHistory();
     else if (k === 'enter') analyseCapture();
   } else {
+    A.userT = performance.now();
     const scroll = d => { A.k0 += d; clampView(); };
     if (k === ' ') { e.preventDefault(); togglePlay(); }
     else if (k === 'escape') exitAnalysis(true);
@@ -1515,6 +1568,7 @@ view.addEventListener('pointermove', e => {
   hover = p;
   view.style.cursor = inOv(p) ? 'pointer' : drag && drag.moved && drag.kind === 'pan' ? 'grabbing' : 'crosshair';
   if (!drag) return;
+  A.userT = performance.now();
   if (drag.kind === 'ov') return ovNav(p.y);
   if (!drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) > 3) drag.moved = true;
   if (!drag.moved) return;
@@ -1527,6 +1581,7 @@ view.addEventListener('pointercancel', e => { dropTouch(e); drag = null; });
 view.addEventListener('contextmenu', e => e.preventDefault());
 view.addEventListener('pointerdown', e => {
   if (e.button > 2 || e.target.closest('#splash')) return;
+  A.userT = performance.now();
   const p = local(e);
   if (e.pointerType === 'touch') {
     touches.set(e.pointerId, p);
@@ -1554,6 +1609,7 @@ view.addEventListener('pointerup', e => {
 view.addEventListener('dblclick', e => { if (!e.target.closest('#splash') && !inOv(local(e))) resetView(); });
 view.addEventListener('wheel', e => {
   if (e.target.closest('#splash')) return;
+  if (!(e.ctrlKey || e.metaKey)) A.userT = performance.now();   // scrolling pauses play-follow; zooming doesn't
   const p = local(e), unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? WH : 1;
   let dx = e.deltaX * unit, dy = e.deltaY * unit;
   const ana = mode === 'ana' && A.buf;
