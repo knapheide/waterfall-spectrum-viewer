@@ -66,6 +66,42 @@ test.describe('vector network analyzer', () => {
       expect(await page.evaluate(() => Math.max(...data.gr.map((r, i) => Math.hypot(r, data.gi[i]))))).toBeLessThan(0.01);
     });
 
+  /* Amplifier x + AMP2·x² + AMP3·x³ driven with amplitude a: gain 1 + ¾·AMP3·a², harmonics AMP2·a/2 and AMP3·a²/4. */
+  test('chirp keeps harmonics out of the response and leaves resonances exact', async ({ page }) => {
+    await page.goto(URL_VNA);
+    const r = await page.evaluate(() => {   // no audio: known signals, no noise
+      const rate = 48000, d = 1500, f = makeGrid(20, 7000, 60, 'log'), a = 0.25, p = planChirp(f, rate, a, 1);
+      const x = new Float64Array(p.buf.length + p.tail + d); x.set(p.buf, d);
+      const worst = (y, want, from = 0) => { const H = chirpResponse(p, y, d); return Math.max(...f.filter(v => v >= from).map(v => { const h = H(v), w = want(v); return Math.hypot(h[0] - w[0], h[1] - w[1]); })); };
+      const amp = [1 + 0.75 * AMP3 * a * a, 0], y = x.map(v => v + AMP2 * v * v + AMP3 * v * v * v);
+      // two-pole resonance at 60 Hz, Q 3
+      const w0 = TAU * 60 / rate, al = Math.sin(w0) / 6, a1 = -2 * Math.cos(w0) / (1 + al), a2 = (1 - al) / (1 + al), b = al / (1 + al), z = new Float64Array(x.length);
+      for (let i = 2; i < x.length; i++) z[i] = b * (x[i] - x[i - 2]) - a1 * z[i - 1] - a2 * z[i - 2];
+      const res = v => { const c = k => [Math.cos(TAU * v / rate * k), -Math.sin(TAU * v / rate * k)], e = c(1), g = c(2); return cDiv([b * (1 - g[0]), -b * g[1]], [1 + a1 * e[0] + a2 * g[0], a1 * e[1] + a2 * g[1]]); };
+      // the plain spectrum ratio, for comparison
+      const raw = Math.max(...f.filter(v => v > 50).map(v => { const h = cDiv(dtft(y, d, y.length - d, v, rate, d), dtft(x, d, x.length - d, v, rate, d)); return Math.hypot(h[0] - amp[0], h[1]); }));
+      return { raw, amp: worst(y, () => amp, 50), res: worst(z, res) };
+    });
+    expect(r.raw).toBeGreaterThan(0.01);
+    expect(r.amp).toBeLessThan(0.002);
+    expect(r.res).toBeLessThan(0.001);
+  });
+
+  test('stepped sine measures harmonics and THD', async ({ page }) => {
+    await openDemo(page, { dutT: 'amp', start: 100, stop: 2000, points: 21, fmtT: ['db', 'thd'] });
+    await single(page);
+    const r = await page.evaluate(() => {
+      const a = Math.pow(10, st.level / 20) , g = 1 + 0.75 * AMP3 * a * a, i = 0;
+      return { h2: data.har[0][i] / (AMP2 * a / 2 / g), h3: data.har[1][i] / (Math.abs(AMP3) * a * a / 4 / g),
+               h5: data.har[3][i], thd: FMT.thd.get(data)[i], want: 10 * Math.log10(((AMP2 * a / 2) ** 2 + (AMP3 * a * a / 4) ** 2) / g / g) };
+    });
+    expect(Math.abs(r.h2 - 1)).toBeLessThan(0.03); expect(Math.abs(r.h3 - 1)).toBeLessThan(0.03);
+    expect(r.h5).toBeLessThan(3e-4); expect(Math.abs(r.thd - r.want)).toBeLessThan(0.3);
+    await page.selectOption('#dut', 'bandpass');   // a linear device: only noise is left
+    await single(page);
+    expect(await page.evaluate(() => FMT.thd.get(data)[Math.floor(data.f.length / 2) + 5])).toBeLessThan(-60);
+  });
+
   test('finds the round trip of the simulated card', async ({ page }) => {
     await openDemo(page, { role: 'L' });
     await single(page);
@@ -111,7 +147,7 @@ test.describe('vector network analyzer', () => {
     await single(page);
     const get = async id => { const [d] = await Promise.all([page.waitForEvent('download'), page.click(id)]); return fs.readFileSync(await d.path(), 'utf8').trim().split('\n'); };
     const csv = await get('#bCsv'), s1p = await get('#bS1p');
-    expect(csv.length).toBe(42); expect(csv[1].split(',').length).toBe(7); expect(csv[1]).toMatch(/^100,/);
+    expect(csv.length).toBe(42); expect(csv[1].split(',').length).toBe(12); expect(csv[1]).toMatch(/^100,/);
     expect(s1p[1]).toBe('# Hz S RI R 100'); expect(s1p.length).toBe(43);
   });
 

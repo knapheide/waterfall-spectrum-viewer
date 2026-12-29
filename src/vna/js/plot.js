@@ -98,6 +98,10 @@ function drawPlot(p) {
     });
   }
   g.restore();
+  if (F.stepOnly && st.stim === 'chirp' && !(val && val.some(isFinite))) {
+    g.fillStyle = COL.dim; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('Distortion needs the stepped sine stimulus', p.x + p.w / 2, p.y + p.h / 2);
+  }
   g.strokeStyle = COL.edge; g.lineWidth = 1; g.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
   g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = COL.trace[p.k]; g.fillText(F.name, p.x + 8, p.y + 7);
   if (vm) { const w = g.measureText(F.name).width; g.fillStyle = COL.mem; g.fillText('stored', p.x + 20 + w, p.y + 7); }

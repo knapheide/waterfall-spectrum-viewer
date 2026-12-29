@@ -9,9 +9,10 @@ const sweepGrid = () => {
 };
 const makePlan = f => {
   const amp = Math.pow(10, st.level / 20);
-  return st.stim === 'step' ? planStepped(f, actx.sampleRate, amp, st.ifbw, st.settle) : planChirp(f, actx.sampleRate, amp, st.chirpT, st.scale);
+  return st.stim === 'step' ? planStepped(f, actx.sampleRate, amp, st.ifbw, st.settle) : planChirp(f, actx.sampleRate, amp, st.chirpT);
 };
-const newRaw = f => ({ f, re: new Float64Array(f.length).fill(NaN), im: new Float64Array(f.length).fill(NaN), cnt: new Uint32Array(f.length) });
+const newRaw = f => ({ f, re: new Float64Array(f.length).fill(NaN), im: new Float64Array(f.length).fill(NaN), cnt: new Uint32Array(f.length),
+  har: HARMONICS.map(() => ({ re: new Float64Array(f.length).fill(NaN), im: new Float64Array(f.length).fill(NaN), cnt: new Uint32Array(f.length) })) });
 
 async function probeDelay() {
   const rate = actx.sampleRate, x = chirp(50, 0.4 * rate, 0.15, rate, Math.pow(10, st.level / 20), 'log');
@@ -22,27 +23,26 @@ async function probeDelay() {
   return null;
 }
 
-/* Complex ratio at point i of a plan from capture c, for round-trip delay d. X: chirp spectrum. */
-function ratioAt(plan, i, c, d, X) {
-  const f = plan.f[i], rate = plan.rate;
-  let det, ref;
-  if (plan.kind === 'step') {
-    const p = plan.pts[i];
-    det = y => lockIn(y, p.n + d + p.settle, p.m, f, rate, p.n);
-    ref = [plan.amp * Math.cos(p.ph), plan.amp * Math.sin(p.ph)];
-  } else {
-    det = y => dtft(y, d0From(d), plan.buf.length + plan.tail + d - d0From(d), f, rate, 0);
-    ref = X && X[i];
-  }
-  const two = st.role.length === 2, meas = det(st.role === 'LR' || st.role === 'R' ? c.b : c.a);
-  if (two) ref = det(st.role === 'LR' ? c.a : c.b);
-  if (!(Math.hypot(ref[0], ref[1]) > (two ? 1e-6 * (plan.kind === 'step' ? 1 : 100) : 0))) return [NaN, NaN];
+const measured = c => st.role === 'LR' || st.role === 'R' ? c.b : c.a;
+const reference = c => st.role === 'LR' ? c.a : st.role === 'RL' ? c.b : null;
+/* Single input: phase relative to the round trip found when the port was opened, not to that of this run. */
+const refer = (h, f, samples) => { const a = TAU * f / actx.sampleRate * samples; return cMul(h, [Math.cos(a), Math.sin(a)]); };
+/* Measured / reference at point i of a stepped plan from capture c, for round-trip delay d. */
+function steppedRatio(plan, i, c, d) {
+  const p = plan.pts[i], det = y => lockIn(y, p.n + d + p.settle, p.m, p.f, plan.rate, p.n), meas = det(measured(c));
+  const y = reference(c), ref = y ? det(y) : [plan.amp * Math.cos(p.ph), plan.amp * Math.sin(p.ph)];
+  if (!(Math.hypot(...ref) > 1e-6)) return [NaN, NaN];
   const h = cDiv(meas, ref);
-  if (two) return h;
-  const a = TAU * f / rate * lat0;   // single input: phase relative to the round trip found when the port was opened
-  return cMul(h, [Math.cos(a), Math.sin(a)]);
+  return y ? h : refer(h, p.f, lat0);
 }
-const d0From = d => Math.max(0, d - 240);   // start a little early: filters can peak later than they start
+/* The same for a chirp, as a function of frequency. */
+function chirpRatio(plan, c, d) {
+  const meas = chirpResponse(plan, measured(c), d), y = reference(c), ref = y && chirpResponse(plan, y, d);
+  return f => {
+    if (!y) return refer(meas(f), f, lat0 - d);
+    const r = ref(f); return Math.hypot(...r) > 1e-5 ? cDiv(meas(f), r) : [NaN, NaN];
+  };
+}
 
 function addPoint(r, i, h, avg) {
   if (!isFinite(h[0]) || !isFinite(h[1])) return;
@@ -56,19 +56,23 @@ async function sweep(me, plan, r, d, show) {
   const len = plan.buf.length + plan.tail + d, n = plan.f.length;
   let next = 0;
   const c = await playCapture(plan.buf.slice(), len, plan.kind !== 'step' ? c => { progress = c.got / len; dirty = true; } : c => {
-    while (next < n && plan.pts[next].n + d + plan.pts[next].settle + plan.pts[next].m <= c.got) { addPoint(r, next, ratioAt(plan, next, c, d), st.avg); next++; }
+    while (next < n && plan.pts[next].n + d + plan.pts[next].settle + plan.pts[next].m <= c.got) {
+      const p = plan.pts[next];
+      addPoint(r, next, steppedRatio(plan, next, c, d), st.avg);
+      harmonics(measured(c), p.n + d + p.settle, p.m, p.f, plan.rate).forEach((h, k) => addPoint(r.har[k], next, h, st.avg));
+      next++;
+    }
     progress = c.got / len;
     if (show) refresh();
   });
   checkInputs(c);
   if (plan.kind === 'chirp') {
-    const two = st.role.length === 2;
     // fade the edges so hum and noise cut off at the ends don't spread over the spectrum
-    for (const y of [c.a, c.b]) fadeSpan(y, d0From(d), len, 200, plan.tail >> 2);
-    if (!two && !plan.X) plan.X = Array.from(plan.f, f => dtft(plan.buf, 0, plan.buf.length, f, plan.rate, 0));
+    for (const y of [c.a, c.b]) fadeSpan(y, 0, len, Math.min(200, d), plan.tail >> 2);
+    const ratio = chirpRatio(plan, c, d);
     let t = performance.now();
     for (let i = 0; i < n; i++) {
-      addPoint(r, i, ratioAt(plan, i, c, d, plan.X), st.avg);
+      addPoint(r, i, ratio(plan.f[i]), st.avg);
       if (performance.now() - t > 25) { await pauseUi(); if (me.stop) throw new Error('stopped'); t = performance.now(); }
     }
     if (show) refresh();

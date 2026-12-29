@@ -17,7 +17,7 @@ function syncUi() {
   show('.step-only', st.stim === 'step'); show('.chirp-only', st.stim === 'chirp');
   if (duts !== st.meas) {
     duts = st.meas;
-    for (const k of [0, 1]) { const s = $('#fmt' + k); s.innerHTML = ''; for (const n in FMT) if (FMT[n].on === st.meas) s.add(new Option(FMT[n].name, n)); }
+    for (const k of [0, 1]) { const s = $('#fmt' + k); s.innerHTML = ''; for (const n in FMT) if (FMT[n].on.includes(st.meas)) s.add(new Option(FMT[n].name, n)); }
     const s = $('#dut'); s.innerHTML = ''; for (const n in DUTS[st.meas]) s.add(new Option(DUTS[st.meas][n], n));
   }
   $('#fmt0').value = fmts()[0]; $('#fmt1').value = fmts()[1]; $('#dut').value = st.meas === 'T' ? st.dutT : st.dutR;
@@ -111,9 +111,11 @@ const num = x => isFinite(x) ? String(+x.toPrecision(9)) : '';
 function csvText(d) {
   const T = d.meas === 'T';
   const rows = [T ? 'frequency_hz,h_re,h_im,gain_db,phase_deg' : 'frequency_hz,z_re_ohm,z_im_ohm,z_abs_ohm,z_phase_deg,gamma_re,gamma_im'];
+  rows[0] += ',thd_db' + HARMONICS.map(n => `,h${n}_dbc`).join('');
+  const dist = ['thd', ...HARMONICS.map(n => 'h' + n)].map(k => FMT[k].get(d));   // empty for chirp sweeps
   for (let i = 0; i < d.f.length; i++) {
     const r = d.hr[i], m = d.hi[i], a = Math.hypot(r, m), p = Math.atan2(m, r) * DEG;
-    rows.push([d.f[i], r, m, ...(T ? [20 * Math.log10(a), p] : [a, p, d.gr[i], d.gi[i]])].map(num).join(','));
+    rows.push([d.f[i], r, m, ...(T ? [20 * Math.log10(a), p] : [a, p, d.gr[i], d.gi[i]]), ...dist.map(v => v[i])].map(num).join(','));
   }
   return rows.join('\n') + '\n';
 }

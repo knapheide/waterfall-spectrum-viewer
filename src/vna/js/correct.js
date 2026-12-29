@@ -35,6 +35,7 @@ function calCovers(f) {
 function derive(r) {
   const n = r.f.length, kind = calCovers(r.f) ? calKind() : '', nan = () => new Float64Array(n).fill(NaN);
   const d = { meas: st.meas, f: r.f, kind, z0: st.z0, hr: nan(), hi: nan(), gr: nan(), gi: nan() };   // h: H or Z
+  d.har = r.har ? r.har.map(h => h.re.map((x, i) => Math.hypot(x, h.im[i]))) : [];   // harmonic / fundamental, as received
   for (let i = 0; i < n; i++) {
     const m = [r.re[i], r.im[i]], f = r.f[i];
     if (!isFinite(m[0])) continue;
@@ -73,6 +74,7 @@ function groupDelay(d) {
   return p.map((_, i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); return -(p[b] - p[a]) / (TAU * (d.f[b] - d.f[a])); });
 }
 const dB = (n, digits = 2) => v => isFinite(v) ? v.toFixed(digits) + (n === '°' ? '' : ' ') + n : '—';
+const pct = v => isFinite(v) ? `${v.toFixed(1)} dB (${+(100 * Math.pow(10, v / 20)).toPrecision(3)}%)` : '—';
 const eng = u => v => fmtEng(v, u);
 const FMT = {
   db:     { on: 'T', name: 'Gain (dB)', get: each((r, i) => 20 * Math.log10(Math.hypot(r, i))), show: dB('dB'), min: 2, maxSpan: 140 },
@@ -92,5 +94,14 @@ const FMT = {
   gphase: { on: 'R', name: 'Phase of Γ (°)', get: each((r, i, f, a, b) => Math.atan2(b, a) * DEG), show: dB('°', 1), fixed: [-180, 180], wrap: 360 },
   swr:    { on: 'R', name: 'SWR', get: each((r, i, f, a, b) => { const g = Math.hypot(a, b); return g < 1 ? (1 + g) / (1 - g) : NaN; }), show: v => fmtEng(v), log: true, min: 0.1 },
 };
+// Distortion, in both kinds of measurement; THD adds up those of harmonics 2 … 5 that fit in the band
+const thd = d => Float64Array.from(d.f, (_, i) => {
+  let s = 0; for (const h of d.har) if (isFinite(h[i])) s += h[i] * h[i];
+  return s > 0 ? 10 * Math.log10(s) : NaN;
+});
+Object.assign(FMT, { thd: { on: 'TR', name: 'THD (dB)', get: thd, show: pct, min: 6, maxSpan: 140, stepOnly: true } });
+HARMONICS.forEach((n, k) => {
+  FMT['h' + n] = { on: 'TR', name: `Harmonic ${n} (dBc)`, get: d => d.har[k] ? d.har[k].map(x => 20 * Math.log10(x)) : new Float64Array(d.f.length).fill(NaN), show: pct, min: 6, maxSpan: 140, stepOnly: true };
+});
 const fmts = () => st.meas === 'T' ? st.fmtT : st.fmtR;
 function refresh() { data = raw ? derive(raw) : null; dirty = true; }

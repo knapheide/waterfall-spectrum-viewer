@@ -106,16 +106,24 @@ Start with the volume low. Connect only line-level circuits to an input, never m
 
 - **Stimulus:** stepped sine (a tone per point, selectable IFBW and settling time) or a fast chirp; 11–2001 points,
   log or linear, output level, averaging, continuous or single sweeps
+- **Distortion:** both stimuli keep a device's harmonics out of its gain and impedance traces. Stepped sine also measures
+  them: THD (harmonics 2–5, as far as they fit below 0.45 × the sample rate) and each harmonic relative to the
+  fundamental, at the measuring input. The sound card's own distortion and noise are included and calibration does not
+  change these traces, so measure a straight connection first and store it for comparison
 - **Calibration:** *Thru* for transmission; *Open*, *Short* and *Load* (a known resistor) for impedance, which
   removes gain mismatch and the loading of the input. *Open* alone corrects the gain mismatch only
 - **Displays:** two plots, each with gain, phase, unwrapped phase, group delay, real/imaginary, or |Z|, phase, R, X,
-  series L or C, |Γ|, SWR; plus a polar plot or Smith chart (centre = *R ref*)
+  series L or C, |Γ|, SWR, THD, harmonics 2–5; plus a polar plot or Smith chart (centre = *R ref*)
 - **Tools:** up to 6 markers, max/min, −3 dB bandwidth and Q, stored comparison trace, delay removal,
   export as CSV, Touchstone `.s1p` and PNG
 
 Calibrations last until the audio device is closed. Changing sweep points keeps them (they are interpolated);
 a sweep outside the calibrated range is shown uncalibrated, with a note. With a single input the phase relies on the
 round-trip delay staying constant, so recalibrate if the phase starts to tilt.
+
+The chirp is always logarithmic, whatever the point spacing: a device's harmonics then arrive as separate echoes ahead
+of its impulse response and are cut off (Farina's method). The separation is weakest for short chirps and at the lowest
+frequencies, so use a longer chirp or stepped sine there.
 
 ## Development
 

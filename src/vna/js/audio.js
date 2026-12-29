@@ -143,9 +143,10 @@ function abortCapture() {
 /* ---------- demo: a simulated sound card with a device connected ----------
    gen → round-trip delay → L (reference) and → device → R, with mismatched channels for calibration to correct. */
 const DUTS = {
-  T: { bandpass: 'Band-pass 1 kHz', lowpass: 'Low-pass 2 kHz', notch: 'Notch 1 kHz' },
+  T: { bandpass: 'Band-pass 1 kHz', lowpass: 'Low-pass 2 kHz', notch: 'Notch 1 kHz', amp: 'Distorting amplifier' },
   R: { speaker: 'Loudspeaker', rlc: 'Series RLC' },
 };
+const AMP2 = 0.1, AMP3 = -0.4;   // distorting amplifier: x + AMP2·x² + AMP3·x³
 const polyMul = (a, b) => { const r = new Array(a.length + b.length - 1).fill(0); a.forEach((x, i) => b.forEach((y, j) => { r[i + j] += x * y; })); return r; };
 const polyAdd = (a, b) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => (a[i] || 0) + (b[i] || 0));
 /* Impedance of the demo parts as polynomials in s, lowest power first: [numerator, denominator]. */
@@ -193,7 +194,10 @@ function setDemoPart(std) {
   if (demo.node) { demo.delay.disconnect(demo.node); demo.node.disconnect(); }
   let n;
   if (std) n = gainNode({ thru: 1, open: 1, short: 0, load: st.zl / (st.zl + st.z0) }[std]);
-  else if (st.meas === 'T') {
+  else if (st.meas === 'T' && st.dutT === 'amp') {
+    n = actx.createWaveShaper();
+    n.curve = Float32Array.from({ length: 65537 }, (_, i) => { const x = i / 32768 - 1; return x + AMP2 * x * x + AMP3 * x * x * x; });
+  } else if (st.meas === 'T') {
     n = actx.createBiquadFilter(); n.type = st.dutT; n.frequency.value = st.dutT === 'lowpass' ? 2000 : 1000; n.Q.value = st.dutT === 'lowpass' ? 0 : 2;
   } else { const [zn, zd] = dutImpedance(st.dutR); n = iirFromS(zn, polyAdd(zn, zd.map(x => x * st.z0))); }
   demo.delay.connect(n); n.connect(demo.b); demo.node = n;

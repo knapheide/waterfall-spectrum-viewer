@@ -23,7 +23,7 @@
   <label>Stop <input type="number" id="stop" min="2" step="any"> Hz</label>
   <label>Points <input type="number" class="short" id="points" min="11" max="2001" step="10"></label>
   <label>Spacing <select id="scale"><option value="log">Log</option><option value="lin">Linear</option></select></label>
-  <label title="Stepped sine: one tone per point, best accuracy and noise rejection. Chirp: all frequencies in one fast sweep.">Stimulus <select id="stim"><option value="step">Stepped sine</option><option value="chirp">Chirp</option></select></label>
+  <label title="Stepped sine: one tone per point, best accuracy and noise rejection, and measures distortion. Chirp: all frequencies in one fast sweep, with the device's harmonics removed.">Stimulus <select id="stim"><option value="step">Stepped sine</option><option value="chirp">Chirp</option></select></label>
   <label class="step-only" title="Measurement bandwidth: narrower rejects more noise but takes longer">IFBW <select id="ifbw"></select></label>
   <label class="step-only" title="Wait after each frequency change; raise it for resonant (high-Q) devices">Settle <input type="number" class="short" id="settle" min="0" max="2000" step="5"> ms</label>
   <label class="chirp-only">Length <select id="chirpT"><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
