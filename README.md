@@ -7,6 +7,8 @@ that works offline), or build it yourself with `npm run build` (Node.js only) an
 (see [Development](#development)).
 
 The latest version from `main` is at <https://knapheide.github.io/waterfall-spectrum-viewer/>.
+The repository also holds a second single-file program, the [Audio Vector Network Analyzer](#audio-vector-network-analyzer),
+at <https://knapheide.github.io/waterfall-spectrum-viewer/vna.html>.
 Each pull request gets a preview at `https://knapheide.github.io/waterfall-spectrum-viewer/pr-preview/pr-<number>/`, linked in a comment on the PR (both published by `.github/workflows/pages.yml`).
 Each publish adds a commit to the `gh-pages` branch; the **Prune gh-pages** workflow (Actions tab → Run workflow) squashes it to a single commit and removes previews of closed pull requests.
 
@@ -85,9 +87,39 @@ On Linux, "device not found" usually means the browser can't reach PulseAudio/Pi
 - Snap browsers: `sudo snap connect firefox:audio-record` (or `chromium:audio-record`)
 - Flatpak browsers: `flatpak override --user --socket=pulseaudio <app-id>`
 
+## Audio Vector Network Analyzer
+
+`vna.html` measures complex gain (magnitude and phase) and impedance over frequency, using the computer's audio
+output as the source and its line input as the receiver. Like the viewer it is one HTML file that works offline.
+**Demo** runs it on a simulated sound card and device, without hardware or sound.
+
+**Wiring** (all grounds joined; the page shows both as diagrams):
+
+| | Left input (reference) | Right input (measured) |
+|---|---|---|
+| Transmission: filters, amplifiers, cables | output | output → device → input |
+| Impedance: speakers, coils, capacitors | output | output → series resistor *R ref* → input, with the device from there to ground |
+
+The reference channel cancels the sound card's response and delay. With a mono or microphone input choose
+**L only**: the input is then compared with the generated signal, which needs a calibration to be meaningful.
+Start with the volume low. Connect only line-level circuits to an input, never mains or a power amplifier's output.
+
+- **Stimulus:** stepped sine (a tone per point, selectable IFBW and settling time) or a fast chirp; 11–2001 points,
+  log or linear, output level, averaging, continuous or single sweeps
+- **Calibration:** *Thru* for transmission; *Open*, *Short* and *Load* (a known resistor) for impedance, which
+  removes gain mismatch and the loading of the input. *Open* alone corrects the gain mismatch only
+- **Displays:** two plots, each with gain, phase, unwrapped phase, group delay, real/imaginary, or |Z|, phase, R, X,
+  series L or C, |Γ|, SWR; plus a polar plot or Smith chart (centre = *R ref*)
+- **Tools:** up to 6 markers, max/min, −3 dB bandwidth and Q, stored comparison trace, delay removal,
+  export as CSV, Touchstone `.s1p` and PNG
+
+Calibrations last until the audio device is closed. Changing sweep points keeps them (they are interpolated);
+a sweep outside the calibrated range is shown uncalibrated, with a note. With a single input the phase relies on the
+round-trip delay staying constant, so recalibrate if the phase starts to tilt.
+
 ## Development
 
-The page is written as separate files under `src/` and combined into the single `dist/waterfall.html` by a small
+The pages are written as separate files under `src/` and combined into `dist/waterfall.html` and `dist/vna.html` by a small
 build script with no dependencies (Node.js only):
 
 | Path | Contents |
@@ -114,12 +146,25 @@ build script with no dependencies (Node.js only):
 | `src/js/pointer.js` | mouse, wheel, touch pinch, drag and drop |
 | `src/js/boot.js` | start-up |
 
+The vector network analyzer lives in `src/vna/` and shares `src/styles.css` and `src/js/fft.js` with the viewer:
+
+| Path | Contents |
+|------|----------|
+| `src/vna/index.html`, `header.html`, `view.html`, `vna.css` | page template, controls, plot area and start card, extra styles |
+| `src/vna/js/core.js` | settings, number formatting, toasts |
+| `src/vna/js/signal.js` | stimulus generation, phasor detection, delay finding |
+| `src/vna/js/audio.js` | audio ports, generator and recorder worklets, demo simulation |
+| `src/vna/js/correct.js` | calibration, impedance and Γ, display formats |
+| `src/vna/js/run.js` | sweeps, averaging, calibration runs, input checks |
+| `src/vna/js/plot.js` | plots, Smith chart, markers, bandwidth |
+| `src/vna/js/ui.js` | controls, exports, pointer and keys, main loop |
+
 A line holding only `<!-- @include path -->` in the template is replaced by that file. All JS files go into one
 `<script>`, so they share one scope and run in the order the template lists them — keep that order when adding
 code (a file may use what earlier files define at load time; functions may refer to anything).
 
 ```bash
-npm run build   # write dist/waterfall.html from src/
+npm run build   # write dist/waterfall.html and dist/vna.html from src/
 ```
 
 `dist/` is ignored by git: commit only `src/`. `npm test` rebuilds first (run `npm run build` before calling
@@ -131,12 +176,13 @@ The viewer ships as a single HTML file; the repository also holds browser tests 
 ([Playwright](https://playwright.dev), headless Chromium). They drive the real page with synthetic audio of known
 content — a 1 kHz tone, a sweep, a click and a 5 kHz burst — and check the results against values worked out
 by hand: FFT frequency and level, band levels, zoom and pan ranges, playback following, exports, live input
-(Chrome's fake microphone) and the error shown when there is no microphone.
+(Chrome's fake microphone) and the error shown when there is no microphone. The analyzer's tests measure its
+simulated devices and compare the calibrated result with their known response.
 
 ```bash
 npm install
 npx playwright install chromium   # once, if Playwright's Chromium isn't installed yet
-npm test                          # the suite (~40 s)
+npm test                          # the suite (~1.5 min)
 npm run test:perf                 # optional: timings on a 10-minute file, printed to the console
 ```
 

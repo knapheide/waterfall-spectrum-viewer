@@ -1,0 +1,45 @@
+<main id="view">
+  <canvas id="plot"></canvas>
+  <div id="readout"></div>
+  <div id="splash">
+    <div class="card">
+      <h1>Audio Vector Network Analyzer</h1>
+      <p>Measures gain, phase and impedance over frequency with the computer's audio output and line input.</p>
+      <div class="wiring">
+        <div>
+          <h2>Transmission: filters, amplifiers, cables</h2>
+          <svg viewBox="0 0 300 120" role="img" aria-label="Output to left input and to the device; device output to right input">
+            <path class="w" d="M70 60H115M185 60H230M90 60V22H230"/><circle cx="90" cy="60" r="2.5" fill="#8592a8"/>
+            <rect class="p" x="10" y="46" width="60" height="28" rx="4"/><text x="40" y="64">Output</text>
+            <rect class="p" x="115" y="42" width="70" height="36" rx="4"/><text x="150" y="64">Device</text>
+            <rect class="p" x="230" y="8" width="60" height="28" rx="4"/><text x="260" y="26">In L</text>
+            <rect class="p" x="230" y="46" width="60" height="28" rx="4"/><text x="260" y="64">In R</text>
+            <text x="150" y="106">All grounds joined</text>
+          </svg>
+        </div>
+        <div>
+          <h2>Impedance: speakers, coils, capacitors</h2>
+          <svg viewBox="0 0 300 120" role="img" aria-label="Output through reference resistor to the device to ground; left input before the resistor, right input after it">
+            <path class="w" d="M70 60H105M155 60H230M88 60V22H230M190 60V78M190 104V112M180 112H200"/>
+            <circle cx="88" cy="60" r="2.5" fill="#8592a8"/><circle cx="190" cy="60" r="2.5" fill="#8592a8"/>
+            <rect class="p" x="10" y="46" width="60" height="28" rx="4"/><text x="40" y="64">Output</text>
+            <rect class="p" x="105" y="50" width="50" height="20"/><text x="130" y="64">R ref</text>
+            <rect class="p" x="160" y="78" width="60" height="26" rx="4"/><text x="190" y="95">Device</text>
+            <rect class="p" x="230" y="8" width="60" height="28" rx="4"/><text x="260" y="26">In L</text>
+            <rect class="p" x="230" y="46" width="60" height="28" rx="4"/><text x="260" y="64">In R</text>
+          </svg>
+        </div>
+      </div>
+      <div class="row">
+        <button data-act="audio">Use audio ports</button>
+        <button data-act="demo">Demo (no hardware)</button>
+        <button data-act="close" id="splashClose" hidden>Close</button>
+      </div>
+      <p class="hint">Needs a stereo <b>line</b> input for the reference channel. With a mono or microphone input, choose
+        “L only” and calibrate. The stimulus is audible on speakers: start with the volume low, and connect only line-level
+        circuits, never mains or a power amplifier's output, directly to an input.<br>
+        Click a plot to add a marker · wheel: zoom vertically · drag: move vertically · Space run/stop · ←/→ move marker ·
+        Del remove marker · A autoscale · M store trace · S save PNG</p>
+    </div>
+  </div>
+</main>

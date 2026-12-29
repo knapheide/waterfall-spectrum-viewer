@@ -1,8 +1,9 @@
 name: Pages
 
-# Builds the page from src/ and publishes it to the gh-pages branch:
+# Builds the pages from src/ and publishes them to the gh-pages branch:
 #   main            → https://<owner>.github.io/<repo>/
 #   pull request N  → https://<owner>.github.io/<repo>/pr-preview/pr-N/
+# The waterfall viewer is the index page; the vector network analyzer is vna.html next to it.
 # A PR preview is linked in a comment on the PR and removed when it closes.
 # Needs Settings → Pages → Source: "Deploy from a branch", branch gh-pages.
 
@@ -36,6 +37,7 @@ jobs:
           node scripts/build.js
           mkdir site
           cp dist/waterfall.html site/index.html
+          cp dist/vna.html site/vna.html
       - name: Publish main
         if: github.event_name != 'pull_request'
         uses: JamesIves/github-pages-deploy-action@v4
@@ -74,6 +76,7 @@ jobs:
           header: pr-preview
           message: |
             **Preview:** ${{ env.PREVIEW_URL }}
+            **Vector analyzer:** ${{ env.PREVIEW_URL }}vna.html
 
             Built from ${{ github.event.pull_request.head.sha }}. It can take a minute or two for GitHub Pages to serve it.
       - name: Remove the PR preview
