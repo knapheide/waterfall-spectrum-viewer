@@ -124,7 +124,7 @@
   <label>Stop <input type="number" id="stop" min="2" step="any"> Hz</label>
   <label>Points <input type="number" class="short" id="points" min="11" max="2001" step="10"></label>
   <label>Spacing <select id="scale"><option value="log">Log</option><option value="lin">Linear</option></select></label>
-  <label title="Stepped sine: one tone per point, best accuracy and noise rejection. Chirp: all frequencies in one fast sweep.">Stimulus <select id="stim"><option value="step">Stepped sine</option><option value="chirp">Chirp</option></select></label>
+  <label title="Stepped sine: one tone per point, best accuracy and noise rejection, and measures distortion. Chirp: all frequencies in one fast sweep, with the device's harmonics removed.">Stimulus <select id="stim"><option value="step">Stepped sine</option><option value="chirp">Chirp</option></select></label>
   <label class="step-only" title="Measurement bandwidth: narrower rejects more noise but takes longer">IFBW <select id="ifbw"></select></label>
   <label class="step-only" title="Wait after each frequency change; raise it for resonant (high-Q) devices">Settle <input type="number" class="short" id="settle" min="0" max="2000" step="5"> ms</label>
   <label class="chirp-only">Length <select id="chirpT"><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
@@ -349,11 +349,47 @@ function planStepped(f, rate, amp, ifbw, settleMs) {
   fadeEnds(buf, ramp, GUARD);
   return { kind: 'step', buf, pts, f, amp, rate, tail: 0 };
 }
-/* Chirp: covers a little more than the band; X is its spectrum at the measured frequencies. */
-function planChirp(f, rate, amp, dur, scale) {
-  const f0 = f[0] * 0.8, f1 = Math.min(f[f.length - 1] * 1.15, 0.495 * rate);
-  const buf = chirp(f0, f1, dur, rate, amp, scale);
-  return { kind: 'chirp', buf, f, amp, rate, tail: Math.round(0.3 * rate) };
+/* Chirp, always logarithmic: there the n-th harmonic of a distorting device is the same chirp played ln(n)·T/k
+   early, so after deconvolution it forms its own echo ahead of the linear impulse response and can be cut off.
+   The chirp starts an octave low so that the cut's edge effects stay below the measured band. */
+function planChirp(f, rate, amp, dur) {
+  const f0 = f[0] * 0.5, f1 = Math.min(f[f.length - 1] * 1.15, 0.495 * rate);
+  const buf = chirp(f0, f1, dur, rate, amp, 'log'), tail = Math.round(0.3 * rate);
+  const early = Math.log(2) * buf.length / Math.log(f1 / f0);   // lead of the second harmonic, samples
+  return { kind: 'chirp', buf, f, amp, rate, tail, f0, f1, early, X: null };
+}
+function spectrum(x, N) {
+  const T = fftTables(N);
+  T.re.fill(0); T.im.fill(0); T.re.set(x); fft(T);
+  return { re: T.re.slice(0, N / 2 + 1), im: T.im.slice(0, N / 2 + 1) };
+}
+/* Linear response of the path that produced recording y from a chirp plan, without the harmonics the path added.
+   Returns a function of frequency; phase is relative to a delay of d samples. */
+function chirpResponse(plan, y, d) {
+  const { rate } = plan, N = 1 << Math.ceil(Math.log2((plan.buf.length + plan.tail + d) * 1.5)), H = N / 2;
+  if (!plan.X || plan.X.N !== N) plan.X = { N, ...spectrum(plan.buf, N) };
+  const X = plan.X, Y = spectrum(y, N), T = fftTables(N), re = T.re, im = T.im;
+  const a = Math.ceil(plan.f0 * 1.15 / rate * N), b = Math.min(H - 1, Math.floor(plan.f1 * 0.97 / rate * N));
+  for (let i = a; i <= b; i++) {   // Y / X, with the delay taken out
+    const xr = X.re[i], xi = X.im[i], p = xr * xr + xi * xi, r = (Y.re[i] * xr + Y.im[i] * xi) / p, m = (Y.im[i] * xr - Y.re[i] * xi) / p;
+    const w = TAU * ((i * d) % N) / N, c = Math.cos(w), s = Math.sin(w);
+    re[i] = r * c - m * s; im[i] = r * s + m * c;
+  }
+  // Outside the chirp's band nothing is known: continue smoothly, so that the band edges don't ring into the cut.
+  for (let i = 0; i < a; i++) { re[i] = re[a]; im[i] = im[a] * i / a; }
+  for (let i = b + 1; i <= H; i++) { re[i] = re[b]; im[i] = im[b] * (H - i) / (H - b); }
+  // Inverse transform: forward transform of the conjugate, whose result is real.
+  im[0] = im[H] = 0;
+  for (let i = 1; i < H; i++) { re[N - i] = re[i]; im[N - i] = im[i]; im[i] = -im[i]; }
+  fft(T);
+  // Keep from well after the second harmonic's echo until the response has decayed.
+  const lo = Math.ceil(0.75 * plan.early), mid = 0.25 * plan.early, hi = plan.tail + (plan.buf.length >> 1), fade = hi * 0.8;
+  const h = new Float64Array(lo + hi);
+  for (let i = 0; i < h.length; i++) {
+    const t = i - lo, u = t < -mid ? (t + lo) / (lo - mid) : t > fade ? (hi - t) / (hi - fade) : 1;
+    h[i] = re[t < 0 ? N + t : t] / N * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  }
+  return f => dtft(h, 0, h.length, f, rate, lo);
 }
 
 /* Hann-weighted phasor of x at f over m samples from i0; phase 0 is at sample iRef. */
@@ -377,6 +413,19 @@ function dtft(x, i0, n, f, rate, iRef) {
     const t = c * cw - s * sw; s = s * cw + c * sw; c = t;
   }
   return [re, im];
+}
+
+/* Harmonics 2 … 5 of the tone at f in x, as complex ratios to its fundamental (NaN above the usable band).
+   Phases are taken relative to the fundamental's, so averages don't depend on a drifting delay. */
+const HARMONICS = [2, 3, 4, 5];
+function harmonics(x, i0, m, f, rate) {
+  const [a, b] = lockIn(x, i0, m, f, rate, i0), w = TAU * f / rate, r = new Float64Array(m), th = Math.atan2(b, a), A = Math.hypot(a, b);
+  for (let i = 0; i < m; i++) r[i] = x[i0 + i] - a * Math.cos(w * i) + b * Math.sin(w * i);   // without the fundamental
+  return HARMONICS.map(n => {
+    if (n * f > 0.45 * rate || !(A > 1e-6)) return [NaN, NaN];
+    const [p, q] = lockIn(r, 0, m, n * f, rate, 0), c = Math.cos(n * th), s = Math.sin(n * th);
+    return [(p * c + q * s) / A, (q * c - p * s) / A];
+  });
 }
 
 /* Delay of probe x in recording y by cross-correlation. conf = peak / rms: noise alone stays below about 5. */
@@ -540,9 +589,10 @@ function abortCapture() {
 /* ---------- demo: a simulated sound card with a device connected ----------
    gen → round-trip delay → L (reference) and → device → R, with mismatched channels for calibration to correct. */
 const DUTS = {
-  T: { bandpass: 'Band-pass 1 kHz', lowpass: 'Low-pass 2 kHz', notch: 'Notch 1 kHz' },
+  T: { bandpass: 'Band-pass 1 kHz', lowpass: 'Low-pass 2 kHz', notch: 'Notch 1 kHz', amp: 'Distorting amplifier' },
   R: { speaker: 'Loudspeaker', rlc: 'Series RLC' },
 };
+const AMP2 = 0.1, AMP3 = -0.4;   // distorting amplifier: x + AMP2·x² + AMP3·x³
 const polyMul = (a, b) => { const r = new Array(a.length + b.length - 1).fill(0); a.forEach((x, i) => b.forEach((y, j) => { r[i + j] += x * y; })); return r; };
 const polyAdd = (a, b) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => (a[i] || 0) + (b[i] || 0));
 /* Impedance of the demo parts as polynomials in s, lowest power first: [numerator, denominator]. */
@@ -590,7 +640,10 @@ function setDemoPart(std) {
   if (demo.node) { demo.delay.disconnect(demo.node); demo.node.disconnect(); }
   let n;
   if (std) n = gainNode({ thru: 1, open: 1, short: 0, load: st.zl / (st.zl + st.z0) }[std]);
-  else if (st.meas === 'T') {
+  else if (st.meas === 'T' && st.dutT === 'amp') {
+    n = actx.createWaveShaper();
+    n.curve = Float32Array.from({ length: 65537 }, (_, i) => { const x = i / 32768 - 1; return x + AMP2 * x * x + AMP3 * x * x * x; });
+  } else if (st.meas === 'T') {
     n = actx.createBiquadFilter(); n.type = st.dutT; n.frequency.value = st.dutT === 'lowpass' ? 2000 : 1000; n.Q.value = st.dutT === 'lowpass' ? 0 : 2;
   } else { const [zn, zd] = dutImpedance(st.dutR); n = iirFromS(zn, polyAdd(zn, zd.map(x => x * st.z0))); }
   demo.delay.connect(n); n.connect(demo.b); demo.node = n;
@@ -636,6 +689,7 @@ function calCovers(f) {
 function derive(r) {
   const n = r.f.length, kind = calCovers(r.f) ? calKind() : '', nan = () => new Float64Array(n).fill(NaN);
   const d = { meas: st.meas, f: r.f, kind, z0: st.z0, hr: nan(), hi: nan(), gr: nan(), gi: nan() };   // h: H or Z
+  d.har = r.har ? r.har.map(h => h.re.map((x, i) => Math.hypot(x, h.im[i]))) : [];   // harmonic / fundamental, as received
   for (let i = 0; i < n; i++) {
     const m = [r.re[i], r.im[i]], f = r.f[i];
     if (!isFinite(m[0])) continue;
@@ -674,6 +728,7 @@ function groupDelay(d) {
   return p.map((_, i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); return -(p[b] - p[a]) / (TAU * (d.f[b] - d.f[a])); });
 }
 const dB = (n, digits = 2) => v => isFinite(v) ? v.toFixed(digits) + (n === '°' ? '' : ' ') + n : '—';
+const pct = v => isFinite(v) ? `${v.toFixed(1)} dB (${+(100 * Math.pow(10, v / 20)).toPrecision(3)}%)` : '—';
 const eng = u => v => fmtEng(v, u);
 const FMT = {
   db:     { on: 'T', name: 'Gain (dB)', get: each((r, i) => 20 * Math.log10(Math.hypot(r, i))), show: dB('dB'), min: 2, maxSpan: 140 },
@@ -693,6 +748,15 @@ const FMT = {
   gphase: { on: 'R', name: 'Phase of Γ (°)', get: each((r, i, f, a, b) => Math.atan2(b, a) * DEG), show: dB('°', 1), fixed: [-180, 180], wrap: 360 },
   swr:    { on: 'R', name: 'SWR', get: each((r, i, f, a, b) => { const g = Math.hypot(a, b); return g < 1 ? (1 + g) / (1 - g) : NaN; }), show: v => fmtEng(v), log: true, min: 0.1 },
 };
+// Distortion, in both kinds of measurement; THD adds up those of harmonics 2 … 5 that fit in the band
+const thd = d => Float64Array.from(d.f, (_, i) => {
+  let s = 0; for (const h of d.har) if (isFinite(h[i])) s += h[i] * h[i];
+  return s > 0 ? 10 * Math.log10(s) : NaN;
+});
+Object.assign(FMT, { thd: { on: 'TR', name: 'THD (dB)', get: thd, show: pct, min: 6, maxSpan: 140, stepOnly: true } });
+HARMONICS.forEach((n, k) => {
+  FMT['h' + n] = { on: 'TR', name: `Harmonic ${n} (dBc)`, get: d => d.har[k] ? d.har[k].map(x => 20 * Math.log10(x)) : new Float64Array(d.f.length).fill(NaN), show: pct, min: 6, maxSpan: 140, stepOnly: true };
+});
 const fmts = () => st.meas === 'T' ? st.fmtT : st.fmtR;
 function refresh() { data = raw ? derive(raw) : null; dirty = true; }
 /* ---------- measurement runs ----------
@@ -706,9 +770,10 @@ const sweepGrid = () => {
 };
 const makePlan = f => {
   const amp = Math.pow(10, st.level / 20);
-  return st.stim === 'step' ? planStepped(f, actx.sampleRate, amp, st.ifbw, st.settle) : planChirp(f, actx.sampleRate, amp, st.chirpT, st.scale);
+  return st.stim === 'step' ? planStepped(f, actx.sampleRate, amp, st.ifbw, st.settle) : planChirp(f, actx.sampleRate, amp, st.chirpT);
 };
-const newRaw = f => ({ f, re: new Float64Array(f.length).fill(NaN), im: new Float64Array(f.length).fill(NaN), cnt: new Uint32Array(f.length) });
+const newRaw = f => ({ f, re: new Float64Array(f.length).fill(NaN), im: new Float64Array(f.length).fill(NaN), cnt: new Uint32Array(f.length),
+  har: HARMONICS.map(() => ({ re: new Float64Array(f.length).fill(NaN), im: new Float64Array(f.length).fill(NaN), cnt: new Uint32Array(f.length) })) });
 
 async function probeDelay() {
   const rate = actx.sampleRate, x = chirp(50, 0.4 * rate, 0.15, rate, Math.pow(10, st.level / 20), 'log');
@@ -719,27 +784,26 @@ async function probeDelay() {
   return null;
 }
 
-/* Complex ratio at point i of a plan from capture c, for round-trip delay d. X: chirp spectrum. */
-function ratioAt(plan, i, c, d, X) {
-  const f = plan.f[i], rate = plan.rate;
-  let det, ref;
-  if (plan.kind === 'step') {
-    const p = plan.pts[i];
-    det = y => lockIn(y, p.n + d + p.settle, p.m, f, rate, p.n);
-    ref = [plan.amp * Math.cos(p.ph), plan.amp * Math.sin(p.ph)];
-  } else {
-    det = y => dtft(y, d0From(d), plan.buf.length + plan.tail + d - d0From(d), f, rate, 0);
-    ref = X && X[i];
-  }
-  const two = st.role.length === 2, meas = det(st.role === 'LR' || st.role === 'R' ? c.b : c.a);
-  if (two) ref = det(st.role === 'LR' ? c.a : c.b);
-  if (!(Math.hypot(ref[0], ref[1]) > (two ? 1e-6 * (plan.kind === 'step' ? 1 : 100) : 0))) return [NaN, NaN];
+const measured = c => st.role === 'LR' || st.role === 'R' ? c.b : c.a;
+const reference = c => st.role === 'LR' ? c.a : st.role === 'RL' ? c.b : null;
+/* Single input: phase relative to the round trip found when the port was opened, not to that of this run. */
+const refer = (h, f, samples) => { const a = TAU * f / actx.sampleRate * samples; return cMul(h, [Math.cos(a), Math.sin(a)]); };
+/* Measured / reference at point i of a stepped plan from capture c, for round-trip delay d. */
+function steppedRatio(plan, i, c, d) {
+  const p = plan.pts[i], det = y => lockIn(y, p.n + d + p.settle, p.m, p.f, plan.rate, p.n), meas = det(measured(c));
+  const y = reference(c), ref = y ? det(y) : [plan.amp * Math.cos(p.ph), plan.amp * Math.sin(p.ph)];
+  if (!(Math.hypot(...ref) > 1e-6)) return [NaN, NaN];
   const h = cDiv(meas, ref);
-  if (two) return h;
-  const a = TAU * f / rate * lat0;   // single input: phase relative to the round trip found when the port was opened
-  return cMul(h, [Math.cos(a), Math.sin(a)]);
+  return y ? h : refer(h, p.f, lat0);
 }
-const d0From = d => Math.max(0, d - 240);   // start a little early: filters can peak later than they start
+/* The same for a chirp, as a function of frequency. */
+function chirpRatio(plan, c, d) {
+  const meas = chirpResponse(plan, measured(c), d), y = reference(c), ref = y && chirpResponse(plan, y, d);
+  return f => {
+    if (!y) return refer(meas(f), f, lat0 - d);
+    const r = ref(f); return Math.hypot(...r) > 1e-5 ? cDiv(meas(f), r) : [NaN, NaN];
+  };
+}
 
 function addPoint(r, i, h, avg) {
   if (!isFinite(h[0]) || !isFinite(h[1])) return;
@@ -753,19 +817,23 @@ async function sweep(me, plan, r, d, show) {
   const len = plan.buf.length + plan.tail + d, n = plan.f.length;
   let next = 0;
   const c = await playCapture(plan.buf.slice(), len, plan.kind !== 'step' ? c => { progress = c.got / len; dirty = true; } : c => {
-    while (next < n && plan.pts[next].n + d + plan.pts[next].settle + plan.pts[next].m <= c.got) { addPoint(r, next, ratioAt(plan, next, c, d), st.avg); next++; }
+    while (next < n && plan.pts[next].n + d + plan.pts[next].settle + plan.pts[next].m <= c.got) {
+      const p = plan.pts[next];
+      addPoint(r, next, steppedRatio(plan, next, c, d), st.avg);
+      harmonics(measured(c), p.n + d + p.settle, p.m, p.f, plan.rate).forEach((h, k) => addPoint(r.har[k], next, h, st.avg));
+      next++;
+    }
     progress = c.got / len;
     if (show) refresh();
   });
   checkInputs(c);
   if (plan.kind === 'chirp') {
-    const two = st.role.length === 2;
     // fade the edges so hum and noise cut off at the ends don't spread over the spectrum
-    for (const y of [c.a, c.b]) fadeSpan(y, d0From(d), len, 200, plan.tail >> 2);
-    if (!two && !plan.X) plan.X = Array.from(plan.f, f => dtft(plan.buf, 0, plan.buf.length, f, plan.rate, 0));
+    for (const y of [c.a, c.b]) fadeSpan(y, 0, len, Math.min(200, d), plan.tail >> 2);
+    const ratio = chirpRatio(plan, c, d);
     let t = performance.now();
     for (let i = 0; i < n; i++) {
-      addPoint(r, i, ratioAt(plan, i, c, d, plan.X), st.avg);
+      addPoint(r, i, ratio(plan.f[i]), st.avg);
       if (performance.now() - t > 25) { await pauseUi(); if (me.stop) throw new Error('stopped'); t = performance.now(); }
     }
     if (show) refresh();
@@ -956,6 +1024,10 @@ function drawPlot(p) {
     });
   }
   g.restore();
+  if (F.stepOnly && st.stim === 'chirp' && !(val && val.some(isFinite))) {
+    g.fillStyle = COL.dim; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('Distortion needs the stepped sine stimulus', p.x + p.w / 2, p.y + p.h / 2);
+  }
   g.strokeStyle = COL.edge; g.lineWidth = 1; g.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
   g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = COL.trace[p.k]; g.fillText(F.name, p.x + 8, p.y + 7);
   if (vm) { const w = g.measureText(F.name).width; g.fillStyle = COL.mem; g.fillText('stored', p.x + 20 + w, p.y + 7); }
@@ -1058,7 +1130,7 @@ function syncUi() {
   show('.step-only', st.stim === 'step'); show('.chirp-only', st.stim === 'chirp');
   if (duts !== st.meas) {
     duts = st.meas;
-    for (const k of [0, 1]) { const s = $('#fmt' + k); s.innerHTML = ''; for (const n in FMT) if (FMT[n].on === st.meas) s.add(new Option(FMT[n].name, n)); }
+    for (const k of [0, 1]) { const s = $('#fmt' + k); s.innerHTML = ''; for (const n in FMT) if (FMT[n].on.includes(st.meas)) s.add(new Option(FMT[n].name, n)); }
     const s = $('#dut'); s.innerHTML = ''; for (const n in DUTS[st.meas]) s.add(new Option(DUTS[st.meas][n], n));
   }
   $('#fmt0').value = fmts()[0]; $('#fmt1').value = fmts()[1]; $('#dut').value = st.meas === 'T' ? st.dutT : st.dutR;
@@ -1152,9 +1224,11 @@ const num = x => isFinite(x) ? String(+x.toPrecision(9)) : '';
 function csvText(d) {
   const T = d.meas === 'T';
   const rows = [T ? 'frequency_hz,h_re,h_im,gain_db,phase_deg' : 'frequency_hz,z_re_ohm,z_im_ohm,z_abs_ohm,z_phase_deg,gamma_re,gamma_im'];
+  rows[0] += ',thd_db' + HARMONICS.map(n => `,h${n}_dbc`).join('');
+  const dist = ['thd', ...HARMONICS.map(n => 'h' + n)].map(k => FMT[k].get(d));   // empty for chirp sweeps
   for (let i = 0; i < d.f.length; i++) {
     const r = d.hr[i], m = d.hi[i], a = Math.hypot(r, m), p = Math.atan2(m, r) * DEG;
-    rows.push([d.f[i], r, m, ...(T ? [20 * Math.log10(a), p] : [a, p, d.gr[i], d.gi[i]])].map(num).join(','));
+    rows.push([d.f[i], r, m, ...(T ? [20 * Math.log10(a), p] : [a, p, d.gr[i], d.gi[i]]), ...dist.map(v => v[i])].map(num).join(','));
   }
   return rows.join('\n') + '\n';
 }
