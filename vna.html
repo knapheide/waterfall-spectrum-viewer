@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<!-- Built from src/vna/ by scripts/build.js (npm run build). Edit the files in src/, not this one. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio Vector Network Analyzer</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #131824; --line: #232b3b; --text: #d7deea; --dim: #8592a8;
+    --accent: #4da3ff;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body.mode-ana .live-only, body:not(.mode-ana) .ana-only { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  header, .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line); user-select: none; }
+  .bar { padding: 5px 12px; gap: 6px 10px; }
+  .brand { font-weight: 650; letter-spacing: .02em; margin-right: 4px; }
+  .grp { display: flex; align-items: center; gap: 4px; }
+  label { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); white-space: nowrap; }
+  output, .mono { color: var(--text); font-variant-numeric: tabular-nums; min-width: 3.2em; }
+  button, select, input[type=number] {
+    background: #1b2231; color: var(--text); border: 1px solid #2c3648; border-radius: 6px;
+    font: inherit; padding: 4px 9px; }
+  input[type=number] { width: 6.2em; padding: 4px 6px; }
+  button { cursor: pointer; }
+  button:hover, select:hover { border-color: #3f4d66; }
+  button.on { background: var(--accent); border-color: var(--accent); color: #071222; }
+  button.rec::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: #ff5a5f; margin-right: 6px; vertical-align: 1px; }
+  input[type=range] { width: 90px; accent-color: var(--accent); }
+  input[type=checkbox] { accent-color: var(--accent); margin: 0; }
+  /* Status text and buttons whose labels change must never change the header's height: a reflow
+     re-lays out the view (and would wipe the live waterfall's history). */
+  #info { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums;
+    flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  #bAna { min-width: 8.6em; }
+  #bAna.idle { visibility: hidden; }
+  #bPause, #bPlay { min-width: 5.4em; }
+  #anaName { font-weight: 600; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #anaHint { color: var(--dim); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; min-width: 0; flex: 1 1 200px; text-align: right; }
+  main { position: relative; flex: 1; min-height: 0; cursor: crosshair; touch-action: none; }
+  main canvas { position: absolute; display: block; }
+  #spec { left: 0; top: 0; }
+  #overlay { left: 0; top: 0; pointer-events: none; }
+  #wf { image-rendering: pixelated; }
+  #readout { position: absolute; pointer-events: none; background: rgba(12,16,24,.92); border: 1px solid #2f3a50;
+    border-radius: 6px; padding: 5px 8px; font-variant-numeric: tabular-nums; white-space: nowrap; display: none;
+    font-size: 12px; line-height: 1.45; }
+  #readout b { color: #fff; font-weight: 600; }
+  #splash { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(8,10,15,.72); backdrop-filter: blur(2px); cursor: default; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 26px 30px;
+    max-width: 560px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .card h1 { margin: 0 0 6px; font-size: 20px; }
+  .card p { color: var(--dim); margin: 6px 0; }
+  .card .row { display: flex; gap: 10px; justify-content: center; margin: 18px 0 14px; flex-wrap: wrap; }
+  .card .row button { padding: 9px 16px; font-size: 14px; }
+  .card .row button:first-child { background: var(--accent); border-color: var(--accent); color: #071222; }
+  .hint { font-size: 12px; }
+  #drop { position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: 12px; display: none;
+    align-items: center; justify-content: center; font-size: 18px; background: rgba(77,163,255,.08); pointer-events: none; }
+  #drop.show { display: flex; }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #3a1c22; color: #ffd6dc;
+    border: 1px solid #6b2a35; padding: 8px 14px; border-radius: 8px; display: none; max-width: 90vw; z-index: 10; }
+  #toast.info { background: #16233a; color: #d6e6ff; border-color: #2c4670; }
+  #view { cursor: crosshair; min-height: 220px; }
+  #plot { left: 0; top: 0; }
+  .meter { display: inline-block; width: 74px; height: 9px; background: #0b0e14; border: 1px solid #2c3648; border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: #3fbf7f; }
+  .meter.hot i { background: #ffc44d; }
+  .meter.clip i { background: #ff5a5f; width: 100% !important; }
+  input.short[type=number] { width: 4.8em; }
+  button.done { border-color: #3fbf7f; color: #8fe3b8; }
+  button:disabled { opacity: .5; cursor: default; }
+  #bRun { min-width: 5em; }
+  #calInfo.warn { color: #ffc44d; }
+  #markers { min-height: 32px; }
+  .mk { background: #1b2231; border: 1px solid #2c3648; border-radius: 6px; padding: 2px 4px 2px 8px; cursor: pointer;
+    font-variant-numeric: tabular-nums; }
+  .mk.act { border-color: var(--accent); }
+  .mk b { color: #ffc44d; margin-right: 4px; }
+  .mk button { border: 0; background: none; padding: 0 5px; color: var(--dim); }
+  #splash { overflow: auto; }
+  #splash .card { max-width: 760px; margin: auto; }
+  .wiring { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; text-align: left; margin: 14px 0; }
+  .wiring h2 { font-size: 13px; margin: 0 0 4px; }
+  .wiring svg { width: 100%; height: auto; display: block; background: #0e131c; border: 1px solid var(--line); border-radius: 8px; }
+  .wiring svg * { vector-effect: non-scaling-stroke; }
+  .wiring .w { fill: none; stroke: #8592a8; stroke-width: 1.3; }
+  .wiring .p { fill: #1b2231; stroke: #4da3ff; stroke-width: 1.3; }
+  .wiring text { fill: #d7deea; font: 11px system-ui, sans-serif; text-anchor: middle; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Vector Analyzer</span>
+  <div class="grp">
+    <button id="bAudio" title="Use the computer's audio output and input">Audio ports</button>
+    <button id="bDemo" title="Simulated sound card and device under test: no hardware, no sound">Demo</button>
+    <button id="bOff" title="Stop and release the audio device">Off</button>
+  </div>
+  <label id="inWrap" hidden>In <select id="inDev"></select></label>
+  <label id="outWrap" hidden>Out <select id="outDev"></select></label>
+  <label id="dutWrap" hidden>Demo device <select id="dut"></select></label>
+  <label title="Input level, left and right">L <span class="meter" id="mL"><i></i></span> R <span class="meter" id="mR"><i></i></span></label>
+  <div class="grp">
+    <button id="bRun" title="Start or stop sweeping (Space)">Run</button>
+    <button id="bSingle" title="One measurement (all averages), then stop">Single</button>
+  </div>
+  <label>Measure <select id="meas"><option value="T">Transmission (gain / phase)</option><option value="R">Impedance / reflection</option></select></label>
+  <label title="Which input carries the reference (stimulus side) and which the measured signal. Single-input modes compare with the generated signal instead of a reference channel.">Inputs
+    <select id="role"><option value="LR">L = ref, R = meas</option><option value="RL">R = ref, L = meas</option><option value="L">L only</option><option value="R">R only</option></select></label>
+  <span id="info"></span>
+</header>
+<div class="bar">
+  <label>Start <input type="number" id="start" min="1" step="any"></label>
+  <label>Stop <input type="number" id="stop" min="2" step="any"> Hz</label>
+  <label>Points <input type="number" class="short" id="points" min="11" max="2001" step="10"></label>
+  <label>Spacing <select id="scale"><option value="log">Log</option><option value="lin">Linear</option></select></label>
+  <label title="Stepped sine: one tone per point, best accuracy and noise rejection, and measures distortion. Chirp: all frequencies in one fast sweep, with the device's harmonics removed.">Stimulus <select id="stim"><option value="step">Stepped sine</option><option value="chirp">Chirp</option></select></label>
+  <label class="step-only" title="Measurement bandwidth: narrower rejects more noise but takes longer">IFBW <select id="ifbw"></select></label>
+  <label class="step-only" title="Wait after each frequency change; raise it for resonant (high-Q) devices">Settle <input type="number" class="short" id="settle" min="0" max="2000" step="5"> ms</label>
+  <label class="chirp-only">Length <select id="chirpT"><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+  <label title="Output peak level">Level <input type="range" id="level" min="-60" max="0" step="1"><output id="levelO"></output></label>
+  <label>Output <select id="outCh"><option value="0">L + R</option><option value="1">L</option><option value="2">R</option></select></label>
+  <label>Avg <select id="avg"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+</div>
+<div class="bar">
+  <span class="grp" title="Calibration: connect the standard, then press its button">Cal
+    <button id="cThru" class="t-only" title="Connect output straight through to the measuring input, then press">Thru</button>
+    <button id="cOpen" class="r-only" title="Nothing connected at the test terminals">Open</button>
+    <button id="cShort" class="r-only" title="Test terminals shorted">Short</button>
+    <button id="cLoad" class="r-only" title="Known resistor (Load value) at the test terminals">Load</button>
+    <button id="cClear">Clear</button>
+  </span>
+  <label><input type="checkbox" id="calOn"> Apply</label>
+  <span id="calInfo" class="mono"></span>
+  <label class="r-only" title="Series resistor between output and test terminals; also the reference impedance of Γ, SWR and the Smith chart">R ref <input type="number" class="short" id="z0" min="0.001" step="any"> Ω</label>
+  <label class="r-only" title="Value of the resistor used as Load standard">Load <input type="number" class="short" id="zl" min="0.001" step="any"> Ω</label>
+  <label class="t-only" title="Delay removed from the phase">Delay <input type="number" id="delay" step="any"> ms</label>
+  <button id="bDelay" class="t-only" title="Remove the median group delay of the current trace">Auto delay</button>
+  <label>Top <select id="fmt0"></select></label>
+  <label>Bottom <select id="fmt1"></select></label>
+  <label><input type="checkbox" id="polar"> <span id="polarName">Polar</span></label>
+  <div class="grp">
+    <button id="bScale" title="Back to automatic vertical scales (A, or double-click a plot)">Autoscale</button>
+    <button id="bMem" title="Keep the current trace for comparison (M)">Store trace</button>
+  </div>
+  <div class="grp" title="Export">
+    <button id="bCsv">CSV</button>
+    <button id="bS1p" class="r-only" title="Touchstone one-port file">S1P</button>
+    <button id="bPng" title="Save the plots as an image (S)">PNG</button>
+  </div>
+  <button id="bHelp" title="Wiring and controls">Wiring</button>
+</div>
+<div class="bar" id="markers"></div>
+<main id="view">
+  <canvas id="plot"></canvas>
+  <div id="readout"></div>
+  <div id="splash">
+    <div class="card">
+      <h1>Audio Vector Network Analyzer</h1>
+      <p>Measures gain, phase and impedance over frequency with the computer's audio output and line input.</p>
+      <div class="wiring">
+        <div>
+          <h2>Transmission: filters, amplifiers, cables</h2>
+          <svg viewBox="0 0 300 120" role="img" aria-label="Output to left input and to the device; device output to right input">
+            <path class="w" d="M70 60H115M185 60H230M90 60V22H230"/><circle cx="90" cy="60" r="2.5" fill="#8592a8"/>
+            <rect class="p" x="10" y="46" width="60" height="28" rx="4"/><text x="40" y="64">Output</text>
+            <rect class="p" x="115" y="42" width="70" height="36" rx="4"/><text x="150" y="64">Device</text>
+            <rect class="p" x="230" y="8" width="60" height="28" rx="4"/><text x="260" y="26">In L</text>
+            <rect class="p" x="230" y="46" width="60" height="28" rx="4"/><text x="260" y="64">In R</text>
+            <text x="150" y="106">All grounds joined</text>
+          </svg>
+        </div>
+        <div>
+          <h2>Impedance: speakers, coils, capacitors</h2>
+          <svg viewBox="0 0 300 120" role="img" aria-label="Output through reference resistor to the device to ground; left input before the resistor, right input after it">
+            <path class="w" d="M70 60H105M155 60H230M88 60V22H230M190 60V78M190 104V112M180 112H200"/>
+            <circle cx="88" cy="60" r="2.5" fill="#8592a8"/><circle cx="190" cy="60" r="2.5" fill="#8592a8"/>
+            <rect class="p" x="10" y="46" width="60" height="28" rx="4"/><text x="40" y="64">Output</text>
+            <rect class="p" x="105" y="50" width="50" height="20"/><text x="130" y="64">R ref</text>
+            <rect class="p" x="160" y="78" width="60" height="26" rx="4"/><text x="190" y="95">Device</text>
+            <rect class="p" x="230" y="8" width="60" height="28" rx="4"/><text x="260" y="26">In L</text>
+            <rect class="p" x="230" y="46" width="60" height="28" rx="4"/><text x="260" y="64">In R</text>
+          </svg>
+        </div>
+      </div>
+      <div class="row">
+        <button data-act="audio">Use audio ports</button>
+        <button data-act="demo">Demo (no hardware)</button>
+        <button data-act="close" id="splashClose" hidden>Close</button>
+      </div>
+      <p class="hint">Needs a stereo <b>line</b> input for the reference channel. With a mono or microphone input, choose
+        “L only” and calibrate. The stimulus is audible on speakers: start with the volume low, and connect only line-level
+        circuits, never mains or a power amplifier's output, directly to an input.<br>
+        Click a plot to add a marker · wheel: zoom vertically · drag: move vertically · Space run/stop · ←/→ move marker ·
+        Del remove marker · A autoscale · M store trace · S save PNG</p>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const TAU = 2 * Math.PI;
+
+/* ---------- settings ---------- */
+const DEF = { meas: 'T', role: 'LR', start: 20, stop: 20000, points: 201, scale: 'log', stim: 'step', ifbw: 100, settle: 20,
+              chirpT: 1, level: -12, outCh: 0, avg: 1, calOn: true, z0: 100, zl: 100, delay: 0, polar: true,
+              fmtT: ['db', 'phase'], fmtR: ['zmag', 'zphase'], dutT: 'bandpass', dutR: 'speaker', inId: '', outId: '' };
+const st = Object.assign({}, DEF);
+try { Object.assign(st, JSON.parse(localStorage.getItem('avna-settings') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('avna-settings', JSON.stringify(st)); } catch (e) {} };
+
+/* ---------- number formatting ---------- */
+const wrapPi = a => a - TAU * Math.round(a / TAU);
+function fmtEng(v, unit = '', digits = 4) {
+  if (!isFinite(v)) return '—';
+  if (v === 0) return '0 ' + unit;
+  const e = Math.max(-5, Math.min(3, Math.floor(Math.log10(Math.abs(v) * (1 + 1e-12)) / 3)));
+  return +(v / Math.pow(1000, e)).toPrecision(digits) + ' ' + ['f', 'p', 'n', 'µ', 'm', '', 'k', 'M', 'G'][e + 5] + unit;
+}
+const fmtHz = f => fmtEng(f, 'Hz', 5);
+
+let toastT;
+function toast(msg, info = false, ms = 9000) {
+  const t = $('#toast'); t.textContent = msg; t.className = info ? 'info' : ''; t.style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, ms);
+}
+/* ---------- FFT (radix-2², used by the analysis view) ----------
+   Decimation in time, two radix-2 stages per pass (one extra radix-2 pass first when log2 N is odd).
+   Each pass reads its twiddles in order from one contiguous table and walks the data in order,
+   which matters more than the arithmetic for large N. Forward transform, in place on T.re / T.im. */
+const FFTT = {};
+function fftTables(N) {
+  if (FFTT[N]) return FFTT[N];
+  const bits = Math.round(Math.log2(N)), rev = new Uint32Array(N);
+  for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+  // Twiddles for each pass of span h (h = 4, 16, … or 8, 32, … after the first pass): for j < h,
+  // w(2h)^j and w(4h)^j as cos, sin pairs, where w(n) = e^(-2πi/n).
+  const h1 = bits & 1 ? 2 : 4;
+  let len = 0; for (let h = h1; h * 4 <= N; h *= 4) len += 4 * h;
+  const tw = new Float64Array(len);
+  for (let h = h1, o = 0; h * 4 <= N; h *= 4)
+    for (let j = 0; j < h; j++) {
+      const a1 = -Math.PI * j / h, a2 = -Math.PI * j / (2 * h);
+      tw[o++] = Math.cos(a1); tw[o++] = Math.sin(a1); tw[o++] = Math.cos(a2); tw[o++] = Math.sin(a2);
+    }
+  const win = new Float64Array(N);   // Blackman, same as the Web Audio AnalyserNode → levels match live view
+  for (let n = 0; n < N; n++) { const a = 2 * Math.PI * n / N; win[n] = 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a); }
+  return FFTT[N] = { N, odd: bits & 1, rev, tw, win, re: new Float64Array(N), im: new Float64Array(N), pow: new Float64Array(N / 2), sum: new Float64Array(N / 2) };
+}
+/* Transform of natural-order input in T.re / T.im. */
+function fft(T) {
+  const { N, rev, re, im } = T;
+  for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  fftCore(T);
+}
+/* Transform of input already in bit-reversed order (index i stored at rev[i]); output in natural order. */
+function fftCore(T) {
+  const { N, tw, re, im } = T;
+  if (N < 4) { if (N === 2) { const r = re[1], m = im[1]; re[1] = re[0] - r; im[1] = im[0] - m; re[0] += r; im[0] += m; } return; }
+  let h;
+  if (T.odd) {   // one radix-2 pass (span 1)
+    for (let a = 0; a < N; a += 2) { const b = a + 1, r = re[b], m = im[b]; re[b] = re[a] - r; im[b] = im[a] - m; re[a] += r; im[a] += m; }
+    h = 2;
+  } else {       // first radix-2² pass (span 1): all twiddles are 1 or -i
+    for (let i = 0; i < N; i += 4) {
+      const a0r = re[i], a0i = im[i], a1r = re[i + 1], a1i = im[i + 1], a2r = re[i + 2], a2i = im[i + 2], a3r = re[i + 3], a3i = im[i + 3];
+      const t0r = a0r + a1r, t0i = a0i + a1i, t1r = a0r - a1r, t1i = a0i - a1i;
+      const t2r = a2r + a3r, t2i = a2i + a3i, t3r = a2r - a3r, t3i = a2i - a3i;
+      re[i] = t0r + t2r; im[i] = t0i + t2i; re[i + 2] = t0r - t2r; im[i + 2] = t0i - t2i;
+      re[i + 1] = t1r + t3i; im[i + 1] = t1i - t3r; re[i + 3] = t1r - t3i; im[i + 3] = t1i + t3r;
+    }
+    h = 4;
+  }
+  for (let o = 0; h * 4 <= N; o += 4 * h, h *= 4) {
+    const q = 4 * h;
+    for (let g = 0; g < N; g += q) {
+      for (let j = 0, t = o; j < h; j++, t += 4) {
+        const c1 = tw[t], s1 = tw[t + 1], c2 = tw[t + 2], s2 = tw[t + 3];
+        const i0 = g + j, i1 = i0 + h, i2 = i1 + h, i3 = i2 + h;
+        // first stage: (i0, i1) and (i2, i3) with w(2h)^j
+        let r = re[i1], m = im[i1]; const b1r = r * c1 - m * s1, b1i = r * s1 + m * c1;
+        r = re[i3]; m = im[i3]; const b3r = r * c1 - m * s1, b3i = r * s1 + m * c1;
+        const a0r = re[i0], a0i = im[i0], a2r = re[i2], a2i = im[i2];
+        const t0r = a0r + b1r, t0i = a0i + b1i, t1r = a0r - b1r, t1i = a0i - b1i;
+        const t2r = a2r + b3r, t2i = a2i + b3i, t3r = a2r - b3r, t3i = a2i - b3i;
+        // second stage: (i0, i2) with w(4h)^j, (i1, i3) with w(4h)^(j+h) = -i·w(4h)^j
+        const ur = t2r * c2 - t2i * s2, ui = t2r * s2 + t2i * c2;
+        const vr = t3r * c2 - t3i * s2, vi = t3r * s2 + t3i * c2;
+        re[i0] = t0r + ur; im[i0] = t0i + ui; re[i2] = t0r - ur; im[i2] = t0i - ui;
+        re[i1] = t1r + vi; im[i1] = t1i - vr; re[i3] = t1r - vi; im[i3] = t1i + vr;
+      }
+    }
+  }
+}
+/* ---------- stimulus and vector detection (pure functions) ----------
+   Phases are referred to the stimulus: a path that delays by d samples measures as e^(-jωd). */
+function makeGrid(start, stop, n, scale) {
+  const f = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    f[i] = scale === 'log' ? start * Math.pow(stop / start, t) : start + (stop - start) * t;
+  }
+  return f;
+}
+function fadeEnds(x, nIn, nOut) {
+  for (let i = 0; i < nIn; i++) x[i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / nIn);
+  for (let i = 0; i < nOut; i++) x[x.length - 1 - i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / nOut);
+}
+function chirp(f0, f1, dur, rate, amp, scale) {
+  const n = Math.round(dur * rate), x = new Float32Array(n), T = n / rate, k = Math.log(f1 / f0);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    x[i] = amp * Math.sin(TAU * (scale === 'log' ? f0 * T / k * (Math.exp(k * t / T) - 1) : f0 * t + (f1 - f0) * t * t / (2 * T)));
+  }
+  fadeEnds(x, Math.min(n >> 3, Math.round(2 * rate / f0)), Math.min(n >> 4, Math.round(0.004 * rate)));
+  return x;
+}
+
+/* Stepped sine: phase-continuous tones back to back. Each point settles, then is integrated over m samples. */
+const GUARD = 64;
+function planStepped(f, rate, amp, ifbw, settleMs) {
+  const pts = [];
+  let n = 0, ph = 0;
+  for (const fk of f) {
+    const settle = Math.ceil(Math.max(settleMs / 1000, 2 / fk) * rate);
+    // Hann window: noise bandwidth 1.5 / T. At least 5 whole cycles keeps the mirror frequency out.
+    const m = Math.round(Math.max(5, Math.ceil(1.5 / ifbw * fk)) * rate / fk);
+    pts.push({ f: fk, n, settle, m, ph });
+    const len = settle + m + GUARD;
+    ph = (ph + TAU * fk / rate * len) % TAU; n += len;
+  }
+  const buf = new Float32Array(n);
+  for (const p of pts) {
+    const w = TAU * p.f / rate, end = p.n + p.settle + p.m + GUARD;
+    for (let i = p.n; i < end; i++) buf[i] = amp * Math.cos(p.ph + w * (i - p.n));
+  }
+  const ramp = Math.min(Math.round(0.005 * rate), pts[0].settle);
+  fadeEnds(buf, ramp, GUARD);
+  return { kind: 'step', buf, pts, f, amp, rate, tail: 0 };
+}
+/* Chirp, always logarithmic: there the n-th harmonic of a distorting device is the same chirp played ln(n)·T/k
+   early, so after deconvolution it forms its own echo ahead of the linear impulse response and can be cut off.
+   The chirp starts an octave low so that the cut's edge effects stay below the measured band. */
+function planChirp(f, rate, amp, dur) {
+  const f0 = f[0] * 0.5, f1 = Math.min(f[f.length - 1] * 1.15, 0.495 * rate);
+  const buf = chirp(f0, f1, dur, rate, amp, 'log'), tail = Math.round(0.3 * rate);
+  const early = Math.log(2) * buf.length / Math.log(f1 / f0);   // lead of the second harmonic, samples
+  return { kind: 'chirp', buf, f, amp, rate, tail, f0, f1, early, X: null };
+}
+function spectrum(x, N) {
+  const T = fftTables(N);
+  T.re.fill(0); T.im.fill(0); T.re.set(x); fft(T);
+  return { re: T.re.slice(0, N / 2 + 1), im: T.im.slice(0, N / 2 + 1) };
+}
+/* Linear response of the path that produced recording y from a chirp plan, without the harmonics the path added.
+   Returns a function of frequency; phase is relative to a delay of d samples. */
+function chirpResponse(plan, y, d) {
+  const { rate } = plan, N = 1 << Math.ceil(Math.log2((plan.buf.length + plan.tail + d) * 1.5)), H = N / 2;
+  if (!plan.X || plan.X.N !== N) plan.X = { N, ...spectrum(plan.buf, N) };
+  const X = plan.X, Y = spectrum(y, N), T = fftTables(N), re = T.re, im = T.im;
+  const a = Math.ceil(plan.f0 * 1.15 / rate * N), b = Math.min(H - 1, Math.floor(plan.f1 * 0.97 / rate * N));
+  for (let i = a; i <= b; i++) {   // Y / X, with the delay taken out
+    const xr = X.re[i], xi = X.im[i], p = xr * xr + xi * xi, r = (Y.re[i] * xr + Y.im[i] * xi) / p, m = (Y.im[i] * xr - Y.re[i] * xi) / p;
+    const w = TAU * ((i * d) % N) / N, c = Math.cos(w), s = Math.sin(w);
+    re[i] = r * c - m * s; im[i] = r * s + m * c;
+  }
+  // Outside the chirp's band nothing is known: continue smoothly, so that the band edges don't ring into the cut.
+  for (let i = 0; i < a; i++) { re[i] = re[a]; im[i] = im[a] * i / a; }
+  for (let i = b + 1; i <= H; i++) { re[i] = re[b]; im[i] = im[b] * (H - i) / (H - b); }
+  // Inverse transform: forward transform of the conjugate, whose result is real.
+  im[0] = im[H] = 0;
+  for (let i = 1; i < H; i++) { re[N - i] = re[i]; im[N - i] = im[i]; im[i] = -im[i]; }
+  fft(T);
+  // Keep from well after the second harmonic's echo until the response has decayed.
+  const lo = Math.ceil(0.75 * plan.early), mid = 0.25 * plan.early, hi = plan.tail + (plan.buf.length >> 1), fade = hi * 0.8;
+  const h = new Float64Array(lo + hi);
+  for (let i = 0; i < h.length; i++) {
+    const t = i - lo, u = t < -mid ? (t + lo) / (lo - mid) : t > fade ? (hi - t) / (hi - fade) : 1;
+    h[i] = re[t < 0 ? N + t : t] / N * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  }
+  return f => dtft(h, 0, h.length, f, rate, lo);
+}
+
+/* Hann-weighted phasor of x at f over m samples from i0; phase 0 is at sample iRef. */
+function lockIn(x, i0, m, f, rate, iRef) {
+  const w = TAU * f / rate, cw = Math.cos(w), sw = Math.sin(w), v = TAU / m, cv = Math.cos(v), sv = Math.sin(v);
+  let c = Math.cos(w * (i0 - iRef)), s = Math.sin(w * (i0 - iRef)), hc = Math.cos(v / 2), hs = Math.sin(v / 2), re = 0, im = 0;
+  for (let i = 0; i < m; i++) {
+    const y = x[i0 + i] * (1 - hc);
+    re += y * c; im -= y * s;
+    let t = c * cw - s * sw; s = s * cw + c * sw; c = t;
+    t = hc * cv - hs * sv; hs = hs * cv + hc * sv; hc = t;
+  }
+  return [2 * re / m, 2 * im / m];
+}
+/* Spectrum of x[i0 … i0+n) at one exact frequency; phase 0 is at sample iRef. */
+function dtft(x, i0, n, f, rate, iRef) {
+  const w = TAU * f / rate, cw = Math.cos(w), sw = Math.sin(w);
+  let c = Math.cos(w * (i0 - iRef)), s = Math.sin(w * (i0 - iRef)), re = 0, im = 0;
+  for (let i = i0, e = i0 + n; i < e; i++) {
+    re += x[i] * c; im -= x[i] * s;
+    const t = c * cw - s * sw; s = s * cw + c * sw; c = t;
+  }
+  return [re, im];
+}
+
+/* Harmonics 2 … 5 of the tone at f in x, as complex ratios to its fundamental (NaN above the usable band).
+   Phases are taken relative to the fundamental's, so averages don't depend on a drifting delay. */
+const HARMONICS = [2, 3, 4, 5];
+function harmonics(x, i0, m, f, rate) {
+  const [a, b] = lockIn(x, i0, m, f, rate, i0), w = TAU * f / rate, r = new Float64Array(m), th = Math.atan2(b, a), A = Math.hypot(a, b);
+  for (let i = 0; i < m; i++) r[i] = x[i0 + i] - a * Math.cos(w * i) + b * Math.sin(w * i);   // without the fundamental
+  return HARMONICS.map(n => {
+    if (n * f > 0.45 * rate || !(A > 1e-6)) return [NaN, NaN];
+    const [p, q] = lockIn(r, 0, m, n * f, rate, 0), c = Math.cos(n * th), s = Math.sin(n * th);
+    return [(p * c + q * s) / A, (q * c - p * s) / A];
+  });
+}
+
+/* Delay of probe x in recording y by cross-correlation. conf = peak / rms: noise alone stays below about 5. */
+const MIN_CONF = 8;
+function findDelay(y, x, maxLag) {
+  const N = 1 << Math.ceil(Math.log2(y.length + x.length)), T = fftTables(N);
+  T.re.fill(0); T.im.fill(0); T.re.set(x); fft(T);
+  const xr = T.re.slice(), xi = T.im.slice();
+  T.re.fill(0); T.im.fill(0); T.re.set(y); fft(T);
+  for (let i = 0; i < N; i++) {   // conj(Y·X*): a forward transform of this is the (real) correlation
+    const r = T.re[i] * xr[i] + T.im[i] * xi[i], m = T.im[i] * xr[i] - T.re[i] * xi[i];
+    T.re[i] = r; T.im[i] = -m;
+  }
+  fft(T);
+  let best = 0, lag = 0, sum = 0;
+  for (let i = 0; i < maxLag; i++) { const a = Math.abs(T.re[i]); sum += a * a; if (a > best) { best = a; lag = i; } }
+  return { lag, conf: best > 0 ? best / Math.sqrt(sum / maxLag) : 0 };
+}
+/* ---------- audio ports ----------
+   Two worklets on one audio clock: "gen" plays a stimulus from a known frame, "rec" delivers both input channels
+   tagged with their frame, so recording and stimulus line up to the sample. */
+const WORKLET = `
+class Gen extends AudioWorkletProcessor {
+  constructor() {
+    super(); this.buf = null; this.g = 1; this.dg = 0; this.ch = 0;
+    this.port.onmessage = ({ data: m }) => {
+      if (m.buf) { this.buf = m.buf; this.start = currentFrame + 8192; this.g = 1; this.dg = 0; this.ch = m.ch; this.port.postMessage({ id: m.id, start: this.start }); }
+      else this.dg = 1 / 256;   // stop: short fade
+    };
+  }
+  process(ins, outs) {
+    const o = outs[0], b = this.buf;
+    if (b) {
+      const n0 = currentFrame - this.start;
+      for (let i = 0; i < o[0].length; i++) {
+        const n = n0 + i, v = n >= 0 && n < b.length ? b[n] * this.g : 0;
+        if (this.dg) this.g = Math.max(0, this.g - this.dg);
+        if (this.ch !== 2) o[0][i] = v;
+        if (this.ch !== 1) o[1][i] = v;
+      }
+      if (n0 > b.length || this.g === 0) this.buf = null;
+    }
+    return true;
+  }
+}
+class Rec extends AudioWorkletProcessor {
+  constructor() { super(); this.fresh(); }
+  fresh() { this.a = new Float32Array(2048); this.b = new Float32Array(2048); this.n = 0; }
+  process(ins) {
+    const c = ins[0], L = 128;
+    if (!this.n) this.f = currentFrame;
+    if (c[0]) this.a.set(c[0], this.n);
+    if (c[1]) this.b.set(c[1], this.n);
+    this.n += c[0] ? c[0].length : L;
+    if (this.n >= 2048) { this.port.postMessage({ f: this.f, a: this.a, b: this.b }, [this.a.buffer, this.b.buffer]); this.fresh(); }
+    return true;
+  }
+}
+registerProcessor('avna-gen', Gen); registerProcessor('avna-rec', Rec);`;
+
+let actx = null, gen = null, rec = null, stream = null, source = null;   // source: null | 'audio' | 'demo'
+let micNode = null, demo = null, cap = null, capId = 0, lastChunk = 0;
+let lat0 = null;   // round-trip delay (samples) that single-input phases are referred to
+const peakLv = [0, 0], clipAt = [-1e9, -1e9];
+
+async function loadWorklet(ctx) {
+  if (!ctx.audioWorklet) throw new Error('This page needs a secure address: open the file directly from disk, or serve it over https:// or localhost.');
+  // Chrome refuses blob: modules on pages opened from disk but takes data: ones; blob: is for browsers that don't.
+  try { return await ctx.audioWorklet.addModule('data:application/javascript,' + encodeURIComponent(WORKLET)); } catch (e) {}
+  const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+  try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+}
+async function openAudio(kind) {
+  closeAudio();
+  let s = null;
+  if (kind === 'audio') s = await openInput();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+  try {
+    await loadWorklet(ctx);
+    if (ctx.state !== 'running') await ctx.resume();
+    if (kind === 'audio' && st.outId && ctx.setSinkId) { try { await ctx.setSinkId(st.outId); } catch (e) { st.outId = ''; } }
+    actx = ctx;
+    gen = new AudioWorkletNode(ctx, 'avna-gen', { numberOfInputs: 0, outputChannelCount: [2] });
+    // "discrete": a mono input leaves the right channel silent instead of copying left, so it can be recognised
+    rec = new AudioWorkletNode(ctx, 'avna-rec', { channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'discrete' });
+    rec.port.onmessage = e => onChunk(e.data);
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    rec.connect(mute).connect(ctx.destination);   // keeps the recorder running
+    if (kind === 'audio') {
+      stream = s;
+      micNode = ctx.createMediaStreamSource(s);   // kept in a variable: Firefox may collect an unreferenced one
+      micNode.connect(rec);
+      gen.connect(ctx.destination);
+      s.getAudioTracks()[0].onended = () => { if (stream === s) { powerOff(); toast('The audio input was disconnected.'); } };
+    } else buildDemo();
+  } catch (e) {
+    if (s) s.getTracks().forEach(t => t.stop());
+    stream = null; actx = gen = rec = null; ctx.close();
+    throw e;
+  }
+  source = kind; lastChunk = performance.now();
+}
+async function openInput() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    throw new Error('Audio input needs a secure page: open this file directly from disk, or serve it over https:// or localhost.');
+  const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } };
+  const tries = [{ audio: raw }, { audio: true }];
+  if (st.inId) tries.unshift({ audio: { deviceId: { exact: st.inId }, ...raw } });
+  let err;
+  for (const c of tries) {
+    try { return await navigator.mediaDevices.getUserMedia(c); }
+    catch (e) { err = e; if (e.name === 'NotAllowedError' || e.name === 'SecurityError') break; }
+  }
+  throw new Error({
+    NotAllowedError: 'Audio input: permission denied. Allow the microphone for this page (address-bar icon) and in your OS privacy settings.',
+    NotFoundError: 'Audio input: the browser can\'t see any input. Check that one is connected, enabled and available to this browser.',
+    NotReadableError: 'Audio input: the device is in use by another app or blocked by the OS.',
+  }[err.name] || 'Audio input: ' + (err.message || err.name));
+}
+function closeAudio() {
+  if (cap) { cap.reject(new Error('stopped')); cap = null; }
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (actx) actx.close();
+  actx = gen = rec = stream = micNode = source = demo = null; lat0 = null; peakLv.fill(0);
+}
+
+function onChunk({ f, a, b }) {
+  lastChunk = performance.now();
+  [a, b].forEach((x, k) => {
+    let p = 0; for (let i = 0; i < x.length; i++) { const v = Math.abs(x[i]); if (v > p) p = v; }
+    peakLv[k] = Math.max(p, peakLv[k] * 0.8);
+    if (p >= 0.999) clipAt[k] = lastChunk;
+  });
+  if (!cap || cap.start == null) return;
+  const o = f - cap.start, from = Math.max(0, -o), to = Math.min(a.length, cap.len - o);
+  if (to <= from) return;
+  cap.a.set(a.subarray(from, to), o + from); cap.b.set(b.subarray(from, to), o + from);
+  cap.got = o + to;
+  if (cap.onData) cap.onData(cap);
+  if (cap.got >= cap.len) { const c = cap; cap = null; c.resolve(c); }
+}
+/* Play buf and record both inputs from its first sample on, for len samples. */
+function playCapture(buf, len, onData) {
+  return new Promise((resolve, reject) => {
+    const id = ++capId;
+    const c = cap = { id, len, start: null, got: 0, a: new Float32Array(len), b: new Float32Array(len), onData, resolve, reject };
+    gen.port.onmessage = ({ data }) => { if (data.id === c.id) c.start = data.start; };
+    gen.port.postMessage({ buf, id, ch: +st.outCh });
+    lastChunk = performance.now();
+    const watch = setInterval(() => {
+      if (cap !== c) clearInterval(watch);
+      else if (performance.now() - lastChunk > 4000) { cap = null; clearInterval(watch); reject(new Error('The audio device stopped delivering samples.')); }
+    }, 500);
+  });
+}
+function abortCapture() {
+  if (gen) gen.port.postMessage({ stop: true });
+  if (cap) { const c = cap; cap = null; c.reject(new Error('stopped')); }
+}
+
+/* ---------- demo: a simulated sound card with a device connected ----------
+   gen → round-trip delay → L (reference) and → device → R, with mismatched channels for calibration to correct. */
+const DUTS = {
+  T: { bandpass: 'Band-pass 1 kHz', lowpass: 'Low-pass 2 kHz', notch: 'Notch 1 kHz', amp: 'Distorting amplifier' },
+  R: { speaker: 'Loudspeaker', rlc: 'Series RLC' },
+};
+const AMP2 = 0.1, AMP3 = -0.4;   // distorting amplifier: x + AMP2·x² + AMP3·x³
+const polyMul = (a, b) => { const r = new Array(a.length + b.length - 1).fill(0); a.forEach((x, i) => b.forEach((y, j) => { r[i + j] += x * y; })); return r; };
+const polyAdd = (a, b) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => (a[i] || 0) + (b[i] || 0));
+/* Impedance of the demo parts as polynomials in s, lowest power first: [numerator, denominator]. */
+function dutImpedance(name) {
+  if (name === 'rlc') { const R = 50, L = 0.01, C = 1e-6; return [[1, R * C, L * C], [0, C]]; }
+  const Re = 6, Le = 0.0005, Rp = 30, C = 200e-6, L = 1 / (Math.pow(TAU * 60, 2) * C);   // voice coil + 60 Hz resonance
+  const den = [1, L / Rp, L * C];
+  return [polyAdd(polyMul([Re, Le], den), [0, L]), den];
+}
+function iirFromS(num, den) {   // bilinear transform
+  const n = Math.max(num.length, den.length) - 1, K = 2 * actx.sampleRate;
+  const conv = p => {
+    let r = [0];
+    for (let i = 0; i <= n; i++) {
+      let t = [(p[i] || 0) * Math.pow(K, i)];
+      for (let j = 0; j < n; j++) t = polyMul(t, j < i ? [1, -1] : [1, 1]);
+      r = polyAdd(r, t);
+    }
+    return r;
+  };
+  const b = conv(num), a = conv(den);
+  return actx.createIIRFilter(b.map(x => x / a[0]), a.map(x => x / a[0]));
+}
+const gainNode = v => { const g = actx.createGain(); g.gain.value = v; return g; };
+function buildDemo() {
+  const split = actx.createChannelSplitter(2), delay = actx.createDelay(1), merge = actx.createChannelMerger(2);
+  delay.delayTime.value = 1500 / actx.sampleRate;
+  gen.connect(split); split.connect(delay, +st.outCh === 2 ? 1 : 0);
+  const a = gainNode(0.95), b = gainNode(0.93), roll = iirFromS([1], [1, 1 / (TAU * 15000)]);
+  delay.connect(a).connect(merge, 0, 0);
+  b.connect(roll).connect(merge, 0, 1);
+  const len = actx.sampleRate * 3;
+  for (const c of [0, 1]) {   // input noise, about -90 dBFS
+    const nb = actx.createBuffer(1, len, actx.sampleRate), d = nb.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 5e-5;
+    const n = actx.createBufferSource(); n.buffer = nb; n.loop = true; n.connect(merge, 0, c); n.start();
+  }
+  merge.connect(rec);
+  demo = { split, delay, b, node: null };
+  setDemoPart(null);
+}
+/* Connect the chosen device, or a calibration standard ('thru' | 'open' | 'short' | 'load'). */
+function setDemoPart(std) {
+  if (!demo) return;
+  if (demo.node) { demo.delay.disconnect(demo.node); demo.node.disconnect(); }
+  let n;
+  if (std) n = gainNode({ thru: 1, open: 1, short: 0, load: st.zl / (st.zl + st.z0) }[std]);
+  else if (st.meas === 'T' && st.dutT === 'amp') {
+    n = actx.createWaveShaper();
+    n.curve = Float32Array.from({ length: 65537 }, (_, i) => { const x = i / 32768 - 1; return x + AMP2 * x * x + AMP3 * x * x * x; });
+  } else if (st.meas === 'T') {
+    n = actx.createBiquadFilter(); n.type = st.dutT; n.frequency.value = st.dutT === 'lowpass' ? 2000 : 1000; n.Q.value = st.dutT === 'lowpass' ? 0 : 2;
+  } else { const [zn, zd] = dutImpedance(st.dutR); n = iirFromS(zn, polyAdd(zn, zd.map(x => x * st.z0))); }
+  demo.delay.connect(n); n.connect(demo.b); demo.node = n;
+}
+function setDemoOut() {   // output channel choice: the simulated wire follows it
+  if (!demo) return;
+  demo.split.disconnect(); demo.split.connect(demo.delay, +st.outCh === 2 ? 1 : 0);
+}
+/* ---------- calibration and derived quantities ----------
+   A raw trace is the complex ratio measured / reference per frequency: { f, re, im }.
+   Impedance fixture (series R ref, device to ground): m = Z / (Z + R). Whatever the fixture's gain and loading
+   errors, m stays a bilinear function of Z, so three known standards fix it exactly:
+   Z = Zload · (m − mS)(mL − mO) / ((m − mO)(mL − mS)). */
+let raw = null, mem = null, data = null;
+const cal = { role: null, thru: null, open: null, short: null, load: null };
+const cMul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+const cSub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const cDiv = (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
+
+/* Trace t at frequency f (interpolated between its points), or null outside its range. */
+function sampleAt(t, f) {
+  const F = t.f, n = F.length;
+  if (f < F[0] * (1 - 1e-9) || f > F[n - 1] * (1 + 1e-9)) return null;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (F[m] <= f) lo = m; else hi = m; }
+  const u = Math.max(0, Math.min(1, (f - F[lo]) / (F[hi] - F[lo])));
+  if (u === 0) return [t.re[lo], t.im[lo]];
+  if (u === 1) return [t.re[hi], t.im[hi]];
+  return [t.re[lo] + u * (t.re[hi] - t.re[lo]), t.im[lo] + u * (t.im[hi] - t.im[lo])];
+}
+/* Which correction applies: '' (none) | 'thru' | 'open' | 'osl'. */
+function calKind() {
+  if (!st.calOn || cal.role !== st.role) return '';
+  if (st.meas === 'T') return cal.thru ? 'thru' : '';
+  return cal.open && cal.short && cal.load ? 'osl' : cal.open ? 'open' : '';
+}
+/* Every cal trace of the correction in use covers frequencies f0 … f1? */
+function calCovers(f) {
+  const used = { thru: ['thru'], open: ['open'], osl: ['open', 'short', 'load'] }[calKind()] || [];
+  return used.every(k => sampleAt(cal[k], f[0]) && sampleAt(cal[k], f[f.length - 1]));
+}
+/* Raw trace → H (transmission) or Z and Γ (reflection). */
+function derive(r) {
+  const n = r.f.length, kind = calCovers(r.f) ? calKind() : '', nan = () => new Float64Array(n).fill(NaN);
+  const d = { meas: st.meas, f: r.f, kind, z0: st.z0, hr: nan(), hi: nan(), gr: nan(), gi: nan() };   // h: H or Z
+  d.har = r.har ? r.har.map(h => h.re.map((x, i) => Math.hypot(x, h.im[i]))) : [];   // harmonic / fundamental, as received
+  for (let i = 0; i < n; i++) {
+    const m = [r.re[i], r.im[i]], f = r.f[i];
+    if (!isFinite(m[0])) continue;
+    if (st.meas === 'T') {
+      let h = kind ? cDiv(m, sampleAt(cal.thru, f)) : m;
+      if (st.delay) { const a = TAU * f * st.delay / 1000; h = cMul(h, [Math.cos(a), Math.sin(a)]); }
+      d.hr[i] = d.gr[i] = h[0]; d.hi[i] = d.gi[i] = h[1];
+      continue;
+    }
+    let num, den, zs = st.z0;   // Z = zs · num / den
+    if (kind === 'osl') {
+      const O = sampleAt(cal.open, f), S = sampleAt(cal.short, f), L = sampleAt(cal.load, f);
+      num = cMul(cSub(m, S), cSub(L, O)); den = cMul(cSub(m, O), cSub(L, S)); zs = st.zl;
+    } else { num = m; den = cSub(kind ? sampleAt(cal.open, f) : [1, 0], m); }
+    const zn = [num[0] * zs, num[1] * zs], zd = [den[0] * st.z0, den[1] * st.z0];
+    const z = cDiv(zn, den), g = cDiv(cSub(zn, zd), [zn[0] + zd[0], zn[1] + zd[1]]);
+    d.hr[i] = z[0]; d.hi[i] = z[1]; d.gr[i] = g[0]; d.gi[i] = g[1];
+  }
+  return d;
+}
+
+/* ---------- display formats ---------- */
+const DEG = 180 / Math.PI;
+const each = fn => d => Float64Array.from(d.f, (f, i) => fn(d.hr[i], d.hi[i], f, d.gr[i], d.gi[i]));
+function unwrapped(d) {
+  const out = new Float64Array(d.f.length); let prev = NaN;
+  for (let i = 0; i < out.length; i++) {
+    const p = Math.atan2(d.hi[i], d.hr[i]);
+    out[i] = isNaN(prev) || isNaN(p) ? p : prev + wrapPi(p - prev);
+    if (!isNaN(p)) prev = out[i];
+  }
+  return out;
+}
+function groupDelay(d) {
+  const p = unwrapped(d), n = p.length;
+  return p.map((_, i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); return -(p[b] - p[a]) / (TAU * (d.f[b] - d.f[a])); });
+}
+const dB = (n, digits = 2) => v => isFinite(v) ? v.toFixed(digits) + (n === '°' ? '' : ' ') + n : '—';
+const pct = v => isFinite(v) ? `${v.toFixed(1)} dB (${+(100 * Math.pow(10, v / 20)).toPrecision(3)}%)` : '—';
+const eng = u => v => fmtEng(v, u);
+const FMT = {
+  db:     { on: 'T', name: 'Gain (dB)', get: each((r, i) => 20 * Math.log10(Math.hypot(r, i))), show: dB('dB'), min: 2, maxSpan: 140 },
+  phase:  { on: 'T', name: 'Phase (°)', get: each((r, i) => Math.atan2(i, r) * DEG), show: dB('°', 1), fixed: [-180, 180], wrap: 360 },
+  uphase: { on: 'T', name: 'Unwrapped phase (°)', get: d => unwrapped(d).map(x => x * DEG), show: dB('°', 1), min: 10 },
+  gd:     { on: 'T', name: 'Group delay (s)', get: groupDelay, show: eng('s'), min: 1e-6 },
+  mag:    { on: 'T', name: 'Gain (linear)', get: each((r, i) => Math.hypot(r, i)), show: v => fmtEng(v), min: 1e-3 },
+  re:     { on: 'T', name: 'Real', get: each(r => r), show: v => fmtEng(v), min: 1e-3 },
+  im:     { on: 'T', name: 'Imaginary', get: each((r, i) => i), show: v => fmtEng(v), min: 1e-3 },
+  zmag:   { on: 'R', name: '|Z| (Ω)', get: each((r, i) => Math.hypot(r, i)), show: eng('Ω'), log: true, min: 0.1 },
+  zphase: { on: 'R', name: 'Phase of Z (°)', get: each((r, i) => Math.atan2(i, r) * DEG), show: dB('°', 1), fixed: [-180, 180], wrap: 360 },
+  r:      { on: 'R', name: 'Resistance R (Ω)', get: each(r => r), show: eng('Ω'), min: 0.01 },
+  x:      { on: 'R', name: 'Reactance X (Ω)', get: each((r, i) => i), show: eng('Ω'), min: 0.01 },
+  ls:     { on: 'R', name: 'Series L (H)', get: each((r, i, f) => i > 0 ? i / (TAU * f) : NaN), show: eng('H'), log: true, min: 0.1 },
+  cs:     { on: 'R', name: 'Series C (F)', get: each((r, i, f) => i < 0 ? -1 / (TAU * f * i) : NaN), show: eng('F'), log: true, min: 0.1 },
+  s11:    { on: 'R', name: '|Γ| (dB)', get: each((r, i, f, a, b) => 20 * Math.log10(Math.hypot(a, b))), show: dB('dB'), min: 1, maxSpan: 140 },
+  gphase: { on: 'R', name: 'Phase of Γ (°)', get: each((r, i, f, a, b) => Math.atan2(b, a) * DEG), show: dB('°', 1), fixed: [-180, 180], wrap: 360 },
+  swr:    { on: 'R', name: 'SWR', get: each((r, i, f, a, b) => { const g = Math.hypot(a, b); return g < 1 ? (1 + g) / (1 - g) : NaN; }), show: v => fmtEng(v), log: true, min: 0.1 },
+};
+// Distortion, in both kinds of measurement; THD adds up those of harmonics 2 … 5 that fit in the band
+const thd = d => Float64Array.from(d.f, (_, i) => {
+  let s = 0; for (const h of d.har) if (isFinite(h[i])) s += h[i] * h[i];
+  return s > 0 ? 10 * Math.log10(s) : NaN;
+});
+Object.assign(FMT, { thd: { on: 'TR', name: 'THD (dB)', get: thd, show: pct, min: 6, maxSpan: 140, stepOnly: true } });
+HARMONICS.forEach((n, k) => {
+  FMT['h' + n] = { on: 'TR', name: `Harmonic ${n} (dBc)`, get: d => d.har[k] ? d.har[k].map(x => 20 * Math.log10(x)) : new Float64Array(d.f.length).fill(NaN), show: pct, min: 6, maxSpan: 140, stepOnly: true };
+});
+const fmts = () => st.meas === 'T' ? st.fmtT : st.fmtR;
+function refresh() { data = raw ? derive(raw) : null; dirty = true; }
+/* ---------- measurement runs ----------
+   A run plays a short probe to find the round-trip delay, then sweeps until its averages are done or it is stopped. */
+let run = null, progress = 0;   // run: { cont, stop }
+const PROBE_LAG = 0.8;          // longest round trip looked for, s
+
+const sweepGrid = () => {
+  const stop = Math.min(st.stop, 0.45 * actx.sampleRate);
+  return makeGrid(Math.min(st.start, stop / 1.01), stop, st.points, st.scale);
+};
+const makePlan = f => {
+  const amp = Math.pow(10, st.level / 20);
+  return st.stim === 'step' ? planStepped(f, actx.sampleRate, amp, st.ifbw, st.settle) : planChirp(f, actx.sampleRate, amp, st.chirpT);
+};
+const newRaw = f => ({ f, re: new Float64Array(f.length).fill(NaN), im: new Float64Array(f.length).fill(NaN), cnt: new Uint32Array(f.length),
+  har: HARMONICS.map(() => ({ re: new Float64Array(f.length).fill(NaN), im: new Float64Array(f.length).fill(NaN), cnt: new Uint32Array(f.length) })) });
+
+async function probeDelay() {
+  const rate = actx.sampleRate, x = chirp(50, 0.4 * rate, 0.15, rate, Math.pow(10, st.level / 20), 'log');
+  const maxLag = Math.round(PROBE_LAG * rate), c = await playCapture(x, x.length + maxLag);
+  const best = (st.role.length === 2 ? [c.a, c.b] : [st.role === 'L' ? c.a : c.b])
+    .map(y => findDelay(y, x, maxLag)).sort((p, q) => q.conf - p.conf)[0];
+  if (best.conf >= MIN_CONF) return best.lag;
+  return null;
+}
+
+const measured = c => st.role === 'LR' || st.role === 'R' ? c.b : c.a;
+const reference = c => st.role === 'LR' ? c.a : st.role === 'RL' ? c.b : null;
+/* Single input: phase relative to the round trip found when the port was opened, not to that of this run. */
+const refer = (h, f, samples) => { const a = TAU * f / actx.sampleRate * samples; return cMul(h, [Math.cos(a), Math.sin(a)]); };
+/* Measured / reference at point i of a stepped plan from capture c, for round-trip delay d. */
+function steppedRatio(plan, i, c, d) {
+  const p = plan.pts[i], det = y => lockIn(y, p.n + d + p.settle, p.m, p.f, plan.rate, p.n), meas = det(measured(c));
+  const y = reference(c), ref = y ? det(y) : [plan.amp * Math.cos(p.ph), plan.amp * Math.sin(p.ph)];
+  if (!(Math.hypot(...ref) > 1e-6)) return [NaN, NaN];
+  const h = cDiv(meas, ref);
+  return y ? h : refer(h, p.f, lat0);
+}
+/* The same for a chirp, as a function of frequency. */
+function chirpRatio(plan, c, d) {
+  const meas = chirpResponse(plan, measured(c), d), y = reference(c), ref = y && chirpResponse(plan, y, d);
+  return f => {
+    if (!y) return refer(meas(f), f, lat0 - d);
+    const r = ref(f); return Math.hypot(...r) > 1e-5 ? cDiv(meas(f), r) : [NaN, NaN];
+  };
+}
+
+function addPoint(r, i, h, avg) {
+  if (!isFinite(h[0]) || !isFinite(h[1])) return;
+  const k = Math.min(++r.cnt[i], avg);
+  if (k === 1) { r.re[i] = h[0]; r.im[i] = h[1]; } else { r.re[i] += (h[0] - r.re[i]) / k; r.im[i] += (h[1] - r.im[i]) / k; }
+}
+const pauseUi = () => new Promise(r => setTimeout(r));
+
+/* One sweep into trace r. */
+async function sweep(me, plan, r, d, show) {
+  const len = plan.buf.length + plan.tail + d, n = plan.f.length;
+  let next = 0;
+  const c = await playCapture(plan.buf.slice(), len, plan.kind !== 'step' ? c => { progress = c.got / len; dirty = true; } : c => {
+    while (next < n && plan.pts[next].n + d + plan.pts[next].settle + plan.pts[next].m <= c.got) {
+      const p = plan.pts[next];
+      addPoint(r, next, steppedRatio(plan, next, c, d), st.avg);
+      harmonics(measured(c), p.n + d + p.settle, p.m, p.f, plan.rate).forEach((h, k) => addPoint(r.har[k], next, h, st.avg));
+      next++;
+    }
+    progress = c.got / len;
+    if (show) refresh();
+  });
+  checkInputs(c);
+  if (plan.kind === 'chirp') {
+    // fade the edges so hum and noise cut off at the ends don't spread over the spectrum
+    for (const y of [c.a, c.b]) fadeSpan(y, 0, len, Math.min(200, d), plan.tail >> 2);
+    const ratio = chirpRatio(plan, c, d);
+    let t = performance.now();
+    for (let i = 0; i < n; i++) {
+      addPoint(r, i, ratio(plan.f[i]), st.avg);
+      if (performance.now() - t > 25) { await pauseUi(); if (me.stop) throw new Error('stopped'); t = performance.now(); }
+    }
+    if (show) refresh();
+  }
+}
+function fadeSpan(y, from, to, nIn, nOut) {
+  for (let i = 0; i < nIn; i++) y[from + i] *= i / nIn;
+  for (let i = 0; i < nOut; i++) y[to - 1 - i] *= i / nOut;
+}
+
+let warned = '';
+function warnOnce(key, msg) { if (warned !== key) { warned = key; toast(msg); } }
+function checkInputs(c) {
+  const now = performance.now(), pk = [0, 0]; let same = true;
+  for (let i = 0; i < c.len; i++) { pk[0] = Math.max(pk[0], Math.abs(c.a[i])); pk[1] = Math.max(pk[1], Math.abs(c.b[i])); if (c.a[i] !== c.b[i]) same = false; }
+  const used = { LR: [0, 1], RL: [0, 1], L: [0], R: [1] }[st.role], refCh = st.role === 'RL' ? 1 : 0;
+  if (used.some(k => pk[k] >= 0.999)) warnOnce('clip', 'The input is clipping: lower the level or the input gain.');
+  else if (used.length === 2 && pk[0] > 0 && (same || pk[1] === 0))
+    warnOnce('mono', 'This input is mono, so there is no separate reference channel. Use a stereo line input, or set Inputs to “L only” and calibrate.');
+  else if (used.length === 2 && pk[refCh] < 1e-4) warnOnce('ref', `No signal on the reference input (${refCh ? 'R' : 'L'}). Check the wiring, volume and input selection.`);
+  else if (now - clipAt[0] > 5000) warned = warned === 'nosig' ? warned : '';
+}
+
+/* Start a run. std: measure this calibration standard instead of the device. Resolves true when completed. */
+async function startRun({ cont = false, std = null } = {}) {
+  if (!source) { toast('Choose Audio ports or Demo first.', true); return false; }
+  while (run) await stopRun();   // again if another start got in first
+  const me = run = { cont, stop: false, std };
+  let finish; me.done = new Promise(r => { finish = r; });
+  syncUi();
+  try {
+    setDemoPart(std);
+    const lag = await probeDelay();
+    if (lag != null && lat0 == null) lat0 = lag;
+    if (lag == null && !std) warnOnce('nosig', 'The output signal was not found at the input. Check the wiring, the volume and the selected devices.');
+    // no echo found (e.g. a shorted fixture): use the last known delay, else the browser's estimate
+    const d = lag != null ? lag : lat0 != null ? lat0 : Math.round(((actx.outputLatency || 0) + (actx.baseLatency || 0) + 0.02) * actx.sampleRate);
+    if (lat0 == null) lat0 = d;
+    const f = sweepGrid(), plan = makePlan(f), r = newRaw(f);
+    if (!std) { raw = r; refresh(); }
+    for (let k = 0; !me.stop && (cont || k < st.avg); k++) { me.k = k + 1; await sweep(me, plan, r, d, !std); }
+    if (me.stop) return false;
+    if (std) {
+      if (cal.role !== st.role) Object.assign(cal, { thru: null, open: null, short: null, load: null });
+      cal.role = st.role; cal[std] = { f: r.f, re: r.re, im: r.im };
+      st.calOn = true; refresh();
+    }
+    return true;
+  } catch (e) {
+    if (!me.stop && e.message !== 'stopped') toast(e.message || String(e));
+    return false;
+  } finally {
+    if (std) setDemoPart(null);
+    if (run === me) { run = null; progress = 0; }
+    finish(); syncUi(); dirty = true;
+  }
+}
+async function stopRun() {
+  if (!run) return;
+  const r = run; r.stop = true; abortCapture(); await r.done;
+}
+/* Settings that change the stimulus take effect at once while sweeping continuously. */
+let restartT;
+function restart() {
+  clearTimeout(restartT);
+  if (run && !run.std) restartT = setTimeout(() => { if (run && !run.std) startRun({ cont: run.cont }); }, 250);
+}
+async function calibrate(std) {
+  const resume = run && run.cont && !run.std;
+  toast(`Measuring ${std}…`, true, 2000);
+  const ok = await startRun({ std });
+  if (ok) { toast(`${std[0].toUpperCase() + std.slice(1)} stored.`, true, 2500); if (resume) startRun({ cont: true }); }
+}
+let opening = false;
+async function powerOn(kind) {
+  if (opening) return;
+  opening = true;
+  try { await stopRun(); await openAudio(kind); }
+  catch (e) { closeAudio(); syncUi(); return toast(e.message || String(e)); }
+  finally { opening = false; }
+  // calibration made with other hardware does not apply
+  Object.assign(cal, { role: null, thru: null, open: null, short: null, load: null });
+  warned = ''; raw = null; refresh();
+  $('#splash').hidden = true;
+  if (kind === 'audio') await listDevices();
+  syncUi();
+  if (kind === 'demo') startRun({ cont: true });
+  else toast('Ports open. Turn the volume down, check the wiring, then press Run.', true);
+}
+async function powerOff() { await stopRun(); closeAudio(); syncUi(); dirty = true; }
+/* ---------- plots ---------- */
+const view = $('#view'), canvas = $('#plot'), g = canvas.getContext('2d');
+const COL = { bg: '#0b0e14', plot: '#0e131c', grid: '#1c2433', edge: '#2a3446', dim: '#8592a8', text: '#d7deea', mem: '#a17be0', mark: '#ffc44d', trace: ['#4da3ff', '#3fd0a0'] };
+let dirty = true, W = 0, H = 0, dpr = 1, plots = [], polarBox = null;
+let markers = [], active = -1, hoverF = null;
+const yView = [null, null];   // manual vertical range per plot (log10 units on log axes); null = automatic
+
+const xSpan = () => {
+  const f = raw ? raw.f : null;
+  return f ? [f[0], f[f.length - 1]] : [st.start, st.stop];
+};
+const f2x = (p, f) => { const [a, b] = xSpan(); return p.x + p.w * (st.scale === 'log' ? Math.log(f / a) / Math.log(b / a) : (f - a) / (b - a)); };
+const x2f = (p, x) => { const [a, b] = xSpan(), t = Math.max(0, Math.min(1, (x - p.x) / p.w)); return st.scale === 'log' ? a * Math.pow(b / a, t) : a + (b - a) * t; };
+const nearest = f => { let b = 0; const F = raw.f; for (let i = 1; i < F.length; i++) if (Math.abs(F[i] - f) < Math.abs(F[b] - f)) b = i; return b; };
+const niceStep = r => { const p = Math.pow(10, Math.floor(Math.log10(r))), m = r / p; return p * (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10); };
+function logTicks(a, b, many) {
+  const out = [];
+  for (let e = Math.floor(Math.log10(a)); e <= Math.ceil(Math.log10(b)); e++)
+    for (const m of many ? [1, 2, 5] : [1]) { const v = m * Math.pow(10, e); if (v >= a * 0.9999 && v <= b * 1.0001) out.push(v); }
+  return out;
+}
+function linTicks(a, b, n) {
+  const s = niceStep((b - a) / Math.max(1, n)), out = [];
+  for (let k = Math.ceil(a / s - 1e-6); k * s <= b + s * 1e-6; k++) out.push(k * s);
+  return out;
+}
+
+function layout() {
+  dpr = window.devicePixelRatio || 1; W = view.clientWidth; H = view.clientHeight;
+  const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+  if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; }
+  const side = st.polar && W > 760 ? Math.min(W * 0.4, H) : 0, h = (H - 20 - 2 * 22) / 2;
+  plots = [0, 1].map(k => ({ k, x: 66, y: 10 + k * (h + 32), w: W - side - 66 - 14, h: h - 5 }));
+  polarBox = side ? { x: W - side / 2, y: H / 2, r: Math.max(20, side / 2 - 26) } : null;
+}
+function autoRange(F, arrs) {
+  if (F.fixed) return F.fixed;
+  let lo = Infinity, hi = -Infinity;
+  for (const a of arrs) for (const v of a) if (isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (lo > hi) return F.log ? [0, 3] : [-1, 1];
+  if (F.maxSpan) lo = Math.max(lo, hi - F.maxSpan);
+  const mid = (lo + hi) / 2, span = Math.max(hi - lo, F.min) * 1.12;
+  return [mid - span / 2, mid + span / 2];
+}
+function line(p, f, y, wrap) {   // y in pixels, NaN breaks the line
+  g.beginPath(); let pen = false, prev = 0;
+  for (let i = 0; i < f.length; i++) {
+    if (!isFinite(y[i])) { pen = false; continue; }
+    if (pen && wrap && Math.abs(y[i] - prev) > wrap / 2) pen = false;
+    const x = f2x(p, f[i]); pen ? g.lineTo(x, y[i]) : g.moveTo(x, y[i]); pen = true; prev = y[i];
+  }
+  g.stroke();
+}
+function drawPlot(p) {
+  const F = FMT[fmts()[p.k]], tr = v => F.log ? Math.log10(v) : v;
+  const val = data && F.get(data), vm = mem && mem.meas === st.meas ? F.get(mem) : null;
+  const [lo, hi] = p.range = yView[p.k] || autoRange(F, [val, vm].filter(Boolean).map(a => a.map(tr)));
+  const Y = p.Y = v => p.y + p.h * (1 - (tr(v) - lo) / (hi - lo));
+  g.fillStyle = COL.plot; g.fillRect(p.x, p.y, p.w, p.h);
+  g.font = '11px system-ui, sans-serif'; g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  const n = p.h / 34;
+  let ticks;
+  if (F.fixed && !yView[p.k]) ticks = [-180, -90, 0, 90, 180];
+  else if (F.log) { ticks = logTicks(Math.pow(10, lo), Math.pow(10, hi), hi - lo < n / 2); if (ticks.length < 3) ticks = linTicks(Math.pow(10, lo), Math.pow(10, hi), n); }
+  else ticks = linTicks(lo, hi, n);
+  // precision that tells neighbouring ticks apart
+  const step = ticks.length > 1 ? ticks[1] - ticks[0] : 1, big = Math.max(...ticks.map(Math.abs), 1e-30);
+  const dig = Math.max(3, Math.min(8, Math.ceil(Math.log10(big / step)) + 1));
+  for (const v of ticks) {
+    const y = Math.round(Y(v)) + 0.5;
+    if (y < p.y || y > p.y + p.h + 1) continue;
+    g.strokeStyle = COL.grid; g.beginPath(); g.moveTo(p.x, y); g.lineTo(p.x + p.w, y); g.stroke();
+    g.fillStyle = COL.dim; g.fillText(fmtEng(Math.abs(v) < step * 1e-6 ? 0 : v, '', dig).trim(), p.x - 6, y);
+  }
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  const [fa, fb] = xSpan();
+  let fx = st.scale === 'log' ? logTicks(fa, fb, true) : linTicks(fa, fb, p.w / 80), last = -1e9;
+  if (fx.length < 3) fx = linTicks(fa, fb, p.w / 90);
+  for (const f of fx) {
+    const x = Math.round(f2x(p, f)) + 0.5, s = fmtEng(f, '', 5).trim(), w = g.measureText(s).width;
+    g.strokeStyle = COL.grid; g.beginPath(); g.moveTo(x, p.y); g.lineTo(x, p.y + p.h); g.stroke();
+    if (x - w / 2 > last + 8 && x + w / 2 < p.x + p.w + 12) { g.fillStyle = COL.dim; g.fillText(s, x, p.y + p.h + 5); last = x + w / 2; }
+  }
+  g.textAlign = 'left'; g.fillStyle = COL.dim; g.fillText('Hz', 6, p.y + p.h + 5);
+  g.save(); g.beginPath(); g.rect(p.x, p.y, p.w, p.h); g.clip();
+  const wrapPx = F.wrap ? F.wrap / (hi - lo) * p.h : 0;
+  if (vm) { g.strokeStyle = COL.mem; g.lineWidth = 1.2; line(p, mem.f, vm.map(Y), wrapPx); }
+  if (val) {
+    g.strokeStyle = COL.trace[p.k]; g.lineWidth = 1.7; line(p, data.f, val.map(Y), wrapPx);
+    markers.forEach((m, k) => {
+      const i = nearest(m.f), x = f2x(p, data.f[i]), y = Y(val[i]);
+      g.strokeStyle = k === active ? 'rgba(255,196,77,.55)' : 'rgba(255,196,77,.22)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x, p.y); g.lineTo(x, p.y + p.h); g.stroke();
+      if (!isFinite(y)) return;
+      g.fillStyle = COL.mark; g.beginPath(); g.arc(x, y, 3.5, 0, TAU); g.fill();
+      g.textBaseline = y < p.y + 20 ? 'top' : 'bottom'; g.fillText(k + 1, x + 6, y);
+    });
+  }
+  g.restore();
+  if (F.stepOnly && st.stim === 'chirp' && !(val && val.some(isFinite))) {
+    g.fillStyle = COL.dim; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('Distortion needs the stepped sine stimulus', p.x + p.w / 2, p.y + p.h / 2);
+  }
+  g.strokeStyle = COL.edge; g.lineWidth = 1; g.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
+  g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = COL.trace[p.k]; g.fillText(F.name, p.x + 8, p.y + 7);
+  if (vm) { const w = g.measureText(F.name).width; g.fillStyle = COL.mem; g.fillText('stored', p.x + 20 + w, p.y + 7); }
+}
+function drawPolar(b) {
+  const { x, y, r } = b, smith = st.meas === 'R';
+  g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = COL.plot; g.fill();
+  let R = 1;
+  if (!smith) {
+    let m = 0; for (const d of [data, mem && mem.meas === st.meas ? mem : null]) if (d) for (let i = 0; i < d.f.length; i++) { const a = Math.hypot(d.gr[i], d.gi[i]); if (a > m) m = a; }
+    if (m > 0) R = niceStep(m / 4 * 1.001) * 4;
+  }
+  g.save(); g.clip(); g.strokeStyle = '#263145'; g.lineWidth = 1;
+  const circle = (cx, cy, cr) => { g.beginPath(); g.arc(cx, cy, cr, 0, TAU); g.stroke(); };
+  g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.stroke();
+  if (smith) {
+    for (const v of [0.2, 0.5, 1, 2, 5]) {
+      circle(x + r * v / (1 + v), y, r / (1 + v));
+      circle(x + r, y - r / v, r / v); circle(x + r, y + r / v, r / v);
+    }
+  } else {
+    for (let k = 1; k < 4; k++) circle(x, y, r * k / 4);
+    for (let a = 30; a < 180; a += 30) { const c = Math.cos(a / DEG) * r, s = Math.sin(a / DEG) * r; g.beginPath(); g.moveTo(x - c, y - s); g.lineTo(x + c, y + s); g.stroke(); }
+  }
+  const path = (d, col, w) => {
+    g.strokeStyle = col; g.lineWidth = w; g.beginPath(); let pen = false;
+    for (let i = 0; i < d.f.length; i++) {
+      if (!isFinite(d.gr[i])) { pen = false; continue; }
+      const px = x + d.gr[i] / R * r, py = y - d.gi[i] / R * r; pen ? g.lineTo(px, py) : g.moveTo(px, py); pen = true;
+    }
+    g.stroke();
+  };
+  if (mem && mem.meas === st.meas) path(mem, COL.mem, 1.2);
+  if (data) {
+    path(data, COL.trace[0], 1.7);
+    g.font = '11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillStyle = COL.mark;
+    markers.forEach((m, k) => {
+      const i = nearest(m.f); if (!isFinite(data.gr[i])) return;
+      const px = x + data.gr[i] / R * r, py = y - data.gi[i] / R * r;
+      g.beginPath(); g.arc(px, py, 3.5, 0, TAU); g.fill(); g.fillText(k + 1, px + 6, py - 2);
+    });
+  }
+  g.restore();
+  g.strokeStyle = COL.edge; circle(x, y, r);
+  g.font = '11px system-ui, sans-serif'; g.fillStyle = COL.dim; g.textBaseline = 'middle';
+  if (smith) {
+    g.textAlign = 'center';
+    for (const v of [0.2, 0.5, 1, 2, 5]) g.fillText(fmtEng(v * st.z0, '', 3).trim(), x + r * (v - 1) / (v + 1), y + 8);
+    g.fillText(`Γ, centre ${fmtEng(st.z0, 'Ω')}`, x, y + r + 14);
+  } else { g.textAlign = 'center'; g.fillText(`Outer circle = ${fmtEng(R).trim()}`, x, y + r + 14); }
+  g.restore();
+}
+function draw() {
+  layout();
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = COL.bg; g.fillRect(0, 0, W, H);
+  plots.forEach(drawPlot);
+  if (polarBox) drawPolar(polarBox);
+  if (run && progress) { g.fillStyle = COL.mark; g.fillRect(plots[0].x, 4, plots[0].w * progress, 2); }
+}
+
+/* ---------- markers ---------- */
+function markerText(f) {
+  if (!data) return '—';
+  const i = nearest(f);
+  return `${fmtHz(data.f[i])}  ` + fmts().map(k => FMT[k].show(FMT[k].get(data)[i])).join('  ');
+}
+/* Extremes and half-power bandwidth on the magnitude (gain, or |Z|). */
+function magDb() { return Array.from(data.f, (_, i) => 20 * Math.log10(Math.hypot(data.hr[i], data.hi[i]))); }
+function findExtreme(sign) {
+  if (!data) return -1;
+  let b = -1; const v = magDb();
+  v.forEach((x, i) => { if (isFinite(x) && (b < 0 || sign * x > sign * v[b])) b = i; });
+  return b;
+}
+function bandwidth() {   // -3 dB points either side of the maximum, interpolated; null if one is outside the sweep
+  const p = findExtreme(1); if (p < 0) return null;
+  const v = magDb(), lim = v[p] - 10 * Math.log10(2), edge = dir => {
+    for (let i = p + dir; i >= 0 && i < v.length; i += dir)
+      if (v[i] <= lim) { const j = i - dir, u = (v[j] - lim) / (v[j] - v[i]); return data.f[j] * Math.pow(data.f[i] / data.f[j], u); }
+    return null;
+  };
+  return { peak: data.f[p], lo: edge(-1), hi: edge(1) };
+}
+/* ---------- controls ---------- */
+for (const v of [1000, 300, 100, 30, 10, 3, 1]) $('#ifbw').add(new Option(v + ' Hz', v));
+
+function sweepSeconds() {   // rough length of one sweep
+  if (st.stim === 'chirp') return st.chirpT + 0.5;
+  const f = makeGrid(st.start, st.stop, st.points, st.scale); let t = 0.2;
+  for (const x of f) t += Math.max(st.settle / 1000, 2 / x) + Math.max(5 / x, 1.5 / st.ifbw);
+  return t;
+}
+let duts = '';
+function syncUi() {
+  for (const id of ['meas', 'role', 'start', 'stop', 'points', 'scale', 'stim', 'ifbw', 'settle', 'chirpT', 'level', 'outCh', 'avg', 'z0', 'zl', 'delay']) $('#' + id).value = st[id];
+  $('#levelO').textContent = st.level + ' dBFS'; $('#calOn').checked = st.calOn; $('#polar').checked = st.polar;
+  $('#polarName').textContent = st.meas === 'R' ? 'Smith chart' : 'Polar plot';
+  const show = (sel, on) => document.querySelectorAll(sel).forEach(e => { e.hidden = !on; });
+  show('.t-only', st.meas === 'T'); show('.r-only', st.meas === 'R');
+  show('.step-only', st.stim === 'step'); show('.chirp-only', st.stim === 'chirp');
+  if (duts !== st.meas) {
+    duts = st.meas;
+    for (const k of [0, 1]) { const s = $('#fmt' + k); s.innerHTML = ''; for (const n in FMT) if (FMT[n].on.includes(st.meas)) s.add(new Option(FMT[n].name, n)); }
+    const s = $('#dut'); s.innerHTML = ''; for (const n in DUTS[st.meas]) s.add(new Option(DUTS[st.meas][n], n));
+  }
+  $('#fmt0').value = fmts()[0]; $('#fmt1').value = fmts()[1]; $('#dut').value = st.meas === 'T' ? st.dutT : st.dutR;
+  $('#dutWrap').hidden = source !== 'demo'; $('#inWrap').hidden = source !== 'audio';
+  $('#outWrap').hidden = source !== 'audio' || !$('#outDev').options.length;
+  $('#bAudio').classList.toggle('on', source === 'audio'); $('#bDemo').classList.toggle('on', source === 'demo');
+  $('#bOff').disabled = !source; $('#splashClose').hidden = !source;
+  const measuring = !!run && !!run.std;
+  $('#bRun').textContent = run ? 'Stop' : 'Run'; $('#bRun').classList.toggle('on', !!run);
+  $('#bRun').disabled = !source; $('#bSingle').disabled = !source || measuring;
+  for (const k of ['thru', 'open', 'short', 'load']) {
+    const b = $('#c' + k[0].toUpperCase() + k.slice(1));
+    b.disabled = !source || measuring; b.classList.toggle('done', !!cal[k] && cal.role === st.role); b.classList.toggle('on', measuring && run.std === k);
+  }
+  $('#bMem').textContent = mem ? 'Clear stored' : 'Store trace'; $('#bMem').classList.toggle('on', !!mem);
+  updateInfo();
+}
+function updateInfo() {
+  const kind = calKind(), covers = !raw || calCovers(raw.f), c = $('#calInfo');
+  c.textContent = !kind ? 'uncalibrated' : !covers ? 'sweep exceeds cal range: not applied' : { thru: 'thru', open: 'open only', osl: 'open/short/load' }[kind];
+  c.classList.toggle('warn', !!kind && !covers);
+  const t = sweepSeconds(), est = t >= 60 ? (t / 60).toFixed(1) + ' min' : t.toFixed(t < 10 ? 1 : 0) + ' s';
+  $('#info').textContent = (actx ? actx.sampleRate + ' Hz · ' : '') + `${est} per sweep`
+    + (run ? run.std ? ` · measuring ${run.std}` : st.avg > 1 ? ` · average ${Math.min(run.k || 1, st.avg)}/${st.avg}` : ' · sweeping' : '')
+    + (lat0 != null ? ` · round trip ${(lat0 / actx.sampleRate * 1000).toFixed(1)} ms` : '');
+}
+async function listDevices() {
+  let devs = []; try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) {}
+  const fill = (sel, kind, cur) => {
+    sel.innerHTML = '';
+    devs.filter(d => d.kind === kind).forEach((d, i) => sel.add(new Option(d.label || `${kind === 'audioinput' ? 'Input' : 'Output'} ${i + 1}`, d.deviceId)));
+    if (cur) sel.value = cur;
+  };
+  fill($('#inDev'), 'audioinput', stream && stream.getAudioTracks()[0].getSettings().deviceId);
+  if (actx && actx.setSinkId) fill($('#outDev'), 'audiooutput', st.outId || 'default'); else $('#outDev').innerHTML = '';
+}
+
+/* Settings. "sweep" ones restart a running sweep; the others only change how the data is shown. */
+const LIMITS = { start: [1, 90000], stop: [2, 96000], points: [11, 2001], settle: [0, 2000], z0: [1e-3, 1e9], zl: [1e-3, 1e9], delay: [-1e4, 1e4] };
+function bind(id, isSweep) {
+  $('#' + id).addEventListener(id === 'level' ? 'input' : 'change', e => {
+    let v = e.target.value;
+    if (typeof DEF[id] === 'number') {
+      v = parseFloat(v);
+      if (!isFinite(v)) return syncUi();
+      if (LIMITS[id]) v = Math.max(LIMITS[id][0], Math.min(LIMITS[id][1], v));
+      if (id === 'points') v = Math.round(v);
+      if ((id === 'start' && v >= st.stop) || (id === 'stop' && v <= st.start)) { toast('Start must be below Stop.'); return syncUi(); }
+    }
+    st[id] = v;
+    if (id === 'meas' || id === 'role') yView.fill(null);
+    if (id === 'role') { raw = null; mem = null; lat0 = null; }   // the ratio measured so far means something else now
+    if (id === 'outCh') setDemoOut();
+    if ((id === 'meas' || id === 'z0') && !(run && run.std)) setDemoPart(null);
+    save(); refresh(); syncUi();
+    if (isSweep || (source === 'demo' && (id === 'meas' || id === 'z0'))) restart();
+  });
+}
+['start', 'stop', 'points', 'scale', 'stim', 'ifbw', 'settle', 'chirpT', 'level', 'outCh', 'avg', 'role'].forEach(id => bind(id, true));
+['meas', 'z0', 'zl', 'delay'].forEach(id => bind(id, false));
+[0, 1].forEach(k => $('#fmt' + k).addEventListener('change', e => { fmts()[k] = e.target.value; yView[k] = null; save(); dirty = true; }));
+$('#dut').addEventListener('change', e => { st[st.meas === 'T' ? 'dutT' : 'dutR'] = e.target.value; save(); if (!(run && run.std)) setDemoPart(null); restart(); });
+$('#calOn').addEventListener('change', e => { st.calOn = e.target.checked; save(); refresh(); syncUi(); });
+$('#polar').addEventListener('change', e => { st.polar = e.target.checked; save(); dirty = true; });
+$('#inDev').addEventListener('change', e => { st.inId = e.target.value; save(); powerOn('audio'); });
+$('#outDev').addEventListener('change', e => { st.outId = e.target.value; save(); powerOn('audio'); });
+
+const toggleRun = () => run ? stopRun() : startRun({ cont: true });
+function toggleMem() { if (mem) mem = null; else if (data) mem = { ...derive(raw), f: raw.f.slice() }; dirty = true; syncUi(); }
+function autoscale() { yView.fill(null); dirty = true; }
+$('#bAudio').onclick = () => powerOn('audio'); $('#bDemo').onclick = () => powerOn('demo'); $('#bOff').onclick = powerOff;
+$('#bRun').onclick = toggleRun; $('#bSingle').onclick = () => startRun();
+for (const k of ['Thru', 'Open', 'Short', 'Load']) $('#c' + k).onclick = () => calibrate(k.toLowerCase());
+$('#cClear').onclick = () => { for (const k of st.meas === 'T' ? ['thru'] : ['open', 'short', 'load']) cal[k] = null; refresh(); syncUi(); };
+$('#bDelay').onclick = () => {
+  if (!data) return;
+  const v = Array.from(groupDelay(data)).filter(isFinite).sort((a, b) => a - b);
+  if (v.length) { st.delay = +(st.delay + v[v.length >> 1] * 1000).toFixed(6); save(); refresh(); syncUi(); }
+};
+$('#bScale').onclick = autoscale; $('#bMem').onclick = toggleMem;
+$('#bHelp').onclick = () => { $('#splash').hidden = !$('#splash').hidden; };
+document.querySelectorAll('#splash [data-act]').forEach(b => { b.onclick = () => b.dataset.act === 'close' ? $('#splash').hidden = true : powerOn(b.dataset.act); });
+
+/* ---------- export ---------- */
+function download(name, blob) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+const num = x => isFinite(x) ? String(+x.toPrecision(9)) : '';
+function csvText(d) {
+  const T = d.meas === 'T';
+  const rows = [T ? 'frequency_hz,h_re,h_im,gain_db,phase_deg' : 'frequency_hz,z_re_ohm,z_im_ohm,z_abs_ohm,z_phase_deg,gamma_re,gamma_im'];
+  rows[0] += ',thd_db' + HARMONICS.map(n => `,h${n}_dbc`).join('');
+  const dist = ['thd', ...HARMONICS.map(n => 'h' + n)].map(k => FMT[k].get(d));   // empty for chirp sweeps
+  for (let i = 0; i < d.f.length; i++) {
+    const r = d.hr[i], m = d.hi[i], a = Math.hypot(r, m), p = Math.atan2(m, r) * DEG;
+    rows.push([d.f[i], r, m, ...(T ? [20 * Math.log10(a), p] : [a, p, d.gr[i], d.gi[i]]), ...dist.map(v => v[i])].map(num).join(','));
+  }
+  return rows.join('\n') + '\n';
+}
+function s1pText(d) {
+  const rows = ['! Audio Vector Network Analyzer', `# Hz S RI R ${d.z0}`];
+  for (let i = 0; i < d.f.length; i++) if (isFinite(d.gr[i]) && isFinite(d.gi[i])) rows.push(`${num(d.f[i])} ${num(d.gr[i])} ${num(d.gi[i])}`);
+  return rows.join('\n') + '\n';
+}
+const needData = fn => () => data ? fn() : toast('Nothing measured yet.', true, 3000);
+$('#bCsv').onclick = needData(() => download(`vna-${stamp()}.csv`, new Blob([csvText(data)], { type: 'text/csv' })));
+$('#bS1p').onclick = needData(() => download(`vna-${stamp()}.s1p`, new Blob([s1pText(data)], { type: 'text/plain' })));
+const savePng = () => { draw(); canvas.toBlob(b => download(`vna-${stamp()}.png`, b)); };
+$('#bPng').onclick = savePng;
+
+/* ---------- markers bar ---------- */
+const MAX_MARKERS = 6;
+function addMarker(f) {
+  if (markers.length >= MAX_MARKERS) markers.pop();
+  markers.push({ f }); active = markers.length - 1; dirty = true;
+}
+function removeMarker(k) { markers.splice(k, 1); active = Math.min(active, markers.length - 1); dirty = true; }
+let bwOn = false;
+const bar = $('#markers');
+bar.innerHTML = `<span>Markers</span><span class="grp"><button id="mMax" title="Marker at the largest gain or |Z|">Max</button>
+  <button id="mMin" title="Marker at the smallest gain or |Z|">Min</button>
+  <button id="mBw" title="-3 dB bandwidth and Q around the maximum">−3 dB</button></span><span id="bw" class="mono"></span><span id="mList" class="grp"></span>`;
+$('#mMax').onclick = () => { const i = findExtreme(1); if (i >= 0) addMarker(data.f[i]); };
+$('#mMin').onclick = () => { const i = findExtreme(-1); if (i >= 0) addMarker(data.f[i]); };
+$('#mBw').onclick = () => { bwOn = !bwOn; $('#mBw').classList.toggle('on', bwOn); dirty = true; };
+function drawMarkers() {
+  const list = $('#mList');
+  while (list.children.length > markers.length) list.lastChild.remove();
+  while (list.children.length < markers.length) {
+    const s = document.createElement('span'), k = list.children.length;
+    s.className = 'mk'; s.innerHTML = `<b>${k + 1}</b><span></span><button title="Remove marker">×</button>`;
+    s.onclick = () => { active = k; dirty = true; };
+    s.lastChild.onclick = e => { e.stopPropagation(); removeMarker(k); };
+    list.appendChild(s);
+  }
+  markers.forEach((m, k) => { const s = list.children[k]; s.classList.toggle('act', k === active); s.children[1].textContent = markerText(m.f); });
+  let t = '';
+  if (bwOn && data) {
+    const b = bandwidth();
+    t = !b ? '' : b.lo && b.hi ? `${fmtHz(b.lo)} – ${fmtHz(b.hi)}, BW ${fmtHz(b.hi - b.lo)}, Q ${(Math.sqrt(b.lo * b.hi) / (b.hi - b.lo)).toPrecision(3)}`
+      : b.hi ? `−3 dB at ${fmtHz(b.hi)}` : b.lo ? `−3 dB at ${fmtHz(b.lo)}` : 'no −3 dB point in the sweep';
+  }
+  $('#bw').textContent = t;
+}
+
+/* ---------- pointer and keys ---------- */
+const at = e => { const r = view.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return { x, y, p: plots.find(p => x >= p.x - 4 && x <= p.x + p.w + 4 && y >= p.y && y <= p.y + p.h) }; };
+let drag = null;
+canvas.addEventListener('pointerdown', e => {
+  if (e.button) return;
+  const { x, y, p } = at(e); if (!p) return;
+  const k = data ? markers.findIndex(m => Math.abs(f2x(p, m.f) - x) < 7) : -1;
+  drag = { p, x, y, mark: k, moved: false, range: p.range.slice() };
+  if (k >= 0) { active = k; dirty = true; }
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  const { x, y, p } = at(e);
+  if (drag) {
+    if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return;
+    drag.moved = true;
+    if (drag.mark >= 0 && raw) markers[drag.mark].f = raw.f[nearest(x2f(drag.p, x))];
+    else if (drag.mark < 0) { const [a, b] = drag.range, dy = (y - drag.y) / drag.p.h * (b - a); yView[drag.p.k] = [a + dy, b + dy]; }
+    dirty = true;
+  }
+  const ro = $('#readout');
+  if (!p || !data) { ro.style.display = 'none'; return; }
+  ro.style.display = 'block'; ro.textContent = markerText(x2f(p, x));
+  ro.style.left = Math.max(4, Math.min(W - ro.offsetWidth - 4, x + 14)) + 'px'; ro.style.top = Math.max(4, y - 34) + 'px';
+});
+canvas.addEventListener('pointerup', () => { if (drag && !drag.moved && drag.mark < 0 && raw) addMarker(raw.f[nearest(x2f(drag.p, drag.x))]); drag = null; });
+canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('pointerleave', () => { $('#readout').style.display = 'none'; });
+canvas.addEventListener('wheel', e => {
+  const { y, p } = at(e); if (!p) return;
+  e.preventDefault();
+  const [a, b] = p.range, c = b - (y - p.y) / p.h * (b - a), k = Math.pow(1.0015, Math.max(-300, Math.min(300, e.deltaY)));
+  if ((b - a) * k > 1e-9 && (b - a) * k < 1e6) yView[p.k] = [c + (a - c) * k, c + (b - c) * k];
+  dirty = true;
+}, { passive: false });
+canvas.addEventListener('dblclick', e => {
+  const { p } = at(e); if (!p) return;
+  yView[p.k] = null; dirty = true;
+});
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { if (source && !e.repeat) toggleRun(); }
+  else if (k === 'a') autoscale();
+  else if (k === 'm') toggleMem();
+  else if (k === 's') savePng();
+  else if (k === 'escape') { if (source) $('#splash').hidden = true; }
+  else if ((k === 'arrowleft' || k === 'arrowright') && markers[active] && raw) {
+    const i = nearest(markers[active].f) + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 10 : 1);
+    markers[active].f = raw.f[Math.max(0, Math.min(raw.f.length - 1, i))]; dirty = true;
+  } else if ((k === 'delete' || k === 'backspace') && markers[active]) removeMarker(active);
+  else return;
+  e.preventDefault();
+});
+new ResizeObserver(() => { dirty = true; }).observe(view);
+
+/* ---------- main loop ---------- */
+function meters() {
+  ['mL', 'mR'].forEach((id, k) => {
+    const m = $('#' + id), v = 20 * Math.log10(peakLv[k] + 1e-9);
+    m.firstElementChild.style.width = Math.max(0, Math.min(100, (v + 80) / 80 * 100)) + '%';
+    m.title = source ? v.toFixed(0) + ' dBFS' : '';
+    m.classList.toggle('hot', v > -3); m.classList.toggle('clip', performance.now() - clipAt[k] < 1500);
+  });
+}
+function loop() {
+  if (dirty) { dirty = false; draw(); drawMarkers(); updateInfo(); }
+  meters();
+  requestAnimationFrame(loop);
+}
+syncUi();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
