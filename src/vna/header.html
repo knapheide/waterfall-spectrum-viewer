@@ -1,0 +1,62 @@
+<header>
+  <span class="brand">Vector Analyzer</span>
+  <div class="grp">
+    <button id="bAudio" title="Use the computer's audio output and input">Audio ports</button>
+    <button id="bDemo" title="Simulated sound card and device under test: no hardware, no sound">Demo</button>
+    <button id="bOff" title="Stop and release the audio device">Off</button>
+  </div>
+  <label id="inWrap" hidden>In <select id="inDev"></select></label>
+  <label id="outWrap" hidden>Out <select id="outDev"></select></label>
+  <label id="dutWrap" hidden>Demo device <select id="dut"></select></label>
+  <label title="Input level, left and right">L <span class="meter" id="mL"><i></i></span> R <span class="meter" id="mR"><i></i></span></label>
+  <div class="grp">
+    <button id="bRun" title="Start or stop sweeping (Space)">Run</button>
+    <button id="bSingle" title="One measurement (all averages), then stop">Single</button>
+  </div>
+  <label>Measure <select id="meas"><option value="T">Transmission (gain / phase)</option><option value="R">Impedance / reflection</option></select></label>
+  <label title="Which input carries the reference (stimulus side) and which the measured signal. Single-input modes compare with the generated signal instead of a reference channel.">Inputs
+    <select id="role"><option value="LR">L = ref, R = meas</option><option value="RL">R = ref, L = meas</option><option value="L">L only</option><option value="R">R only</option></select></label>
+  <span id="info"></span>
+</header>
+<div class="bar">
+  <label>Start <input type="number" id="start" min="1" step="any"></label>
+  <label>Stop <input type="number" id="stop" min="2" step="any"> Hz</label>
+  <label>Points <input type="number" class="short" id="points" min="11" max="2001" step="10"></label>
+  <label>Spacing <select id="scale"><option value="log">Log</option><option value="lin">Linear</option></select></label>
+  <label title="Stepped sine: one tone per point, best accuracy and noise rejection, and measures distortion. Chirp: all frequencies in one fast sweep, with the device's harmonics removed.">Stimulus <select id="stim"><option value="step">Stepped sine</option><option value="chirp">Chirp</option></select></label>
+  <label class="step-only" title="Measurement bandwidth: narrower rejects more noise but takes longer">IFBW <select id="ifbw"></select></label>
+  <label class="step-only" title="Wait after each frequency change; raise it for resonant (high-Q) devices">Settle <input type="number" class="short" id="settle" min="0" max="2000" step="5"> ms</label>
+  <label class="chirp-only">Length <select id="chirpT"><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+  <label title="Output peak level">Level <input type="range" id="level" min="-60" max="0" step="1"><output id="levelO"></output></label>
+  <label>Output <select id="outCh"><option value="0">L + R</option><option value="1">L</option><option value="2">R</option></select></label>
+  <label>Avg <select id="avg"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+</div>
+<div class="bar">
+  <span class="grp" title="Calibration: connect the standard, then press its button">Cal
+    <button id="cThru" class="t-only" title="Connect output straight through to the measuring input, then press">Thru</button>
+    <button id="cOpen" class="r-only" title="Nothing connected at the test terminals">Open</button>
+    <button id="cShort" class="r-only" title="Test terminals shorted">Short</button>
+    <button id="cLoad" class="r-only" title="Known resistor (Load value) at the test terminals">Load</button>
+    <button id="cClear">Clear</button>
+  </span>
+  <label><input type="checkbox" id="calOn"> Apply</label>
+  <span id="calInfo" class="mono"></span>
+  <label class="r-only" title="Series resistor between output and test terminals; also the reference impedance of Γ, SWR and the Smith chart">R ref <input type="number" class="short" id="z0" min="0.001" step="any"> Ω</label>
+  <label class="r-only" title="Value of the resistor used as Load standard">Load <input type="number" class="short" id="zl" min="0.001" step="any"> Ω</label>
+  <label class="t-only" title="Delay removed from the phase">Delay <input type="number" id="delay" step="any"> ms</label>
+  <button id="bDelay" class="t-only" title="Remove the median group delay of the current trace">Auto delay</button>
+  <label>Top <select id="fmt0"></select></label>
+  <label>Bottom <select id="fmt1"></select></label>
+  <label><input type="checkbox" id="polar"> <span id="polarName">Polar</span></label>
+  <div class="grp">
+    <button id="bScale" title="Back to automatic vertical scales (A, or double-click a plot)">Autoscale</button>
+    <button id="bMem" title="Keep the current trace for comparison (M)">Store trace</button>
+  </div>
+  <div class="grp" title="Export">
+    <button id="bCsv">CSV</button>
+    <button id="bS1p" class="r-only" title="Touchstone one-port file">S1P</button>
+    <button id="bPng" title="Save the plots as an image (S)">PNG</button>
+  </div>
+  <button id="bHelp" title="Wiring and controls">Wiring</button>
+</div>
+<div class="bar" id="markers"></div>

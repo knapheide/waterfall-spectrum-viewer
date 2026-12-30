@@ -1,7 +1,7 @@
 {
   "name": "waterfall-spectrum-viewer",
   "private": true,
-  "description": "Waterfall spectrum viewer: sources in src/, built into the single-file dist/waterfall.html.",
+  "description": "Waterfall spectrum viewer and audio vector network analyzer: sources in src/, each built into a single HTML file in dist/.",
   "scripts": {
     "build": "node scripts/build.js",
     "pretest": "node scripts/build.js",
